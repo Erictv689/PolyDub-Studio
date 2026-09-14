@@ -1,65 +1,58 @@
 # PolyDub Studio
 
-PolyDub Studio là ứng dụng Android thử nghiệm để tạo giọng thuyết minh từ SRT/TXT và ghép âm thanh vào video. Dự án tích hợp ba nhà cung cấp theo cùng một quy trình lựa chọn hồ sơ:
+PolyDub Studio là ứng dụng Android tạo giọng thuyết minh từ SRT/TXT, căn audio theo timeline và xuất MP3/MP4. Ứng dụng chỉ tích hợp hai nhà cung cấp:
 
 - ElevenLabs
-- Microsoft Azure Speech
-- Vbee AIVoice API
+- Vbee AIVoice
 
-## Nguyên tắc hiển thị khả năng
+Microsoft Azure Speech đã được loại bỏ hoàn toàn khỏi giao diện, hồ sơ, mã xử lý và quy trình build. Ứng dụng không yêu cầu Azure Client ID, Tenant ID, MSAL hoặc tài khoản Microsoft.
 
-Ba nhà cung cấp ngang hàng trong giao diện, nhưng ứng dụng không giả định rằng mọi tài khoản hoặc mọi API đều có cùng tính năng.
+## Nguyên tắc tích hợp
 
-- Chỉ hiển thị gói, quota, voice, model và quyền sử dụng khi API chính thức của chính hồ sơ đó trả về.
-- Phân biệt rõ: **khả dụng**, **không được tài khoản cấp quyền**, **nhà cung cấp không có API kiểm tra**, và **lỗi kết nối**.
-- Không suy đoán Free/Pro từ tên voice.
-- Không dùng danh sách voice hoặc giới hạn tài khoản viết cứng.
-- Không hiển thị số dư tự nhập như credits thật.
-- Không tự động luân phiên hồ sơ hoặc proxy để vượt hạn mức.
+- Chỉ hiển thị voice, model, quota và quyền sử dụng khi API chính thức của hồ sơ trả về.
+- Không suy đoán gói Free/Pro từ tên voice.
+- Không hiển thị hạn mức tự nhập như credits chính thức.
+- Không mô phỏng tính năng mà API nhà cung cấp không cung cấp.
+- Không tự động luân phiên tài khoản hoặc proxy để vượt hạn mức.
 
-## Trạng thái tích hợp hiện tại — v2.13.0
+## ElevenLabs
 
-| Khả năng | ElevenLabs | Azure Speech | Vbee AIVoice |
-|---|---|---|---|
-| Xác thực hồ sơ | API key | Speech key + Region | App ID + Bearer token |
-| Danh sách voice | Có, lấy từ API tài khoản | Có, lấy từ endpoint theo Region | Đang cần xác minh lại theo tài liệu API chính thức |
-| Text-to-Speech | Có | Có | Có, nhưng client hiện tại cần sửa lại endpoint/giới hạn theo tài liệu chính thức |
-| Quota còn lại thật | API subscription có cung cấp | Speech key không cung cấp số dư còn lại | Chỉ hiển thị nếu API chính thức của tài khoản trả về |
-| Model/cài đặt | Lấy theo API và khả năng model | Voice locale/style + SSML do API trả về | Chỉ dùng tham số được tài liệu API công bố |
-| Voice clone | ElevenLabs IVC nếu tài khoản được quyền | Không coi là khả dụng chỉ với Speech key; Azure Personal Voice có quy trình quyền/consent riêng | Chưa bật nếu chưa có endpoint API chính thức cho hồ sơ |
-| STT/dịch phụ đề | Chưa triển khai hoàn chỉnh trong v2.13.0 | Chưa triển khai hoàn chỉnh trong v2.13.0 | Chưa triển khai hoàn chỉnh trong v2.13.0 |
+- Xác thực bằng API key của người dùng.
+- Lưu nhiều hồ sơ; key được mã hóa bằng Android Keystore.
+- Đồng bộ subscription/credits, model và thư viện voice từ API của tài khoản.
+- Tạo TTS với các cài đặt mà model hỗ trợ.
+- Instant Voice Clone chỉ được bật khi capability API của tài khoản cho phép.
 
-### Cảnh báo về bản v2.13.0
+## Vbee AIVoice
 
-Bản v2.13.0 là bản thử nghiệm, chưa phải bản phát hành hoàn chỉnh. Một số nhãn cũ về Azure/Vbee credits và đồng bộ tính năng có thể gây hiểu nhầm. Không nên xem số liệu cục bộ đó là số dư chính thức của nhà cung cấp.
+- Xác thực bằng App ID và Bearer Token.
+- Lưu nhiều hồ sơ; token được mã hóa bằng Android Keystore.
+- Đồng bộ thư viện voice từ API Vbee.
+- Tạo giọng theo hai chế độ:
+  - Realtime khi voice và độ dài nội dung đáp ứng giới hạn.
+  - Batch qua backend HTTPS PolyDub trên Railway cho nội dung/tác vụ phù hợp.
+- Theo dõi trạng thái tác vụ Batch và tải audio khi hoàn thành.
+- Không hiển thị số dư chính thức khi API Vbee không cung cấp endpoint số dư.
+- Không bật Personal Voice upload khi chưa có endpoint API công khai tương ứng.
 
-Release kế tiếp phải loại bỏ:
-
-- hạn mức Azure/Vbee do người dùng tự khai báo nhưng được trình bày như credits thật;
-- nhận diện voice Vbee bằng danh sách tên viết cứng;
-- thông báo và mô tả OpenAI không liên quan;
-- các tuyên bố STT, dịch tự động hoặc voice clone chưa được triển khai thật.
-
-## Luồng đang hoạt động
+## Luồng xử lý
 
 1. Chọn video trên Android.
 2. Nhập SRT/TXT và chỉnh nội dung/timeline.
-3. Chọn nhà cung cấp, hồ sơ và voice.
-4. Gọi TTS của nhà cung cấp đang chọn cho từng đoạn.
-5. Căn thời gian, ghép âm thanh/phụ đề và xuất MP3/MP4.
+3. Chọn ElevenLabs hoặc Vbee, hồ sơ và voice.
+4. Gọi đúng API của provider đang chọn để tạo từng đoạn audio.
+5. Căn timeline, trộn âm thanh, gắn phụ đề và xuất MP3/MP4.
 
-Khu vực xuất phải luôn hiển thị rõ nhà cung cấp, hồ sơ, voice và model/cài đặt đang được sử dụng.
+Khu vực xuất luôn hiển thị provider, hồ sơ và voice đang sử dụng.
 
 ## Bảo mật
 
-Khóa/Token được lưu mã hóa bằng Android Keystore trên thiết bị và không được ghi vào mã nguồn. Người dùng chỉ nên nhập khóa của chính mình và chịu trách nhiệm về quyền sử dụng video, nội dung và mẫu giọng.
+API key/token được lưu mã hóa trên thiết bị và không ghi vào mã nguồn. Người dùng chỉ nên nhập credentials của chính mình và chỉ xử lý video, nội dung hoặc giọng nói mà mình có quyền sử dụng.
 
 ## Build
 
-Dự án cần Android SDK/JDK tương thích. Hãy dùng Gradle wrapper của repository khi wrapper đã được bổ sung và kiểm tra:
-
 ```bash
-./gradlew assembleDebug
+gradle :app:assembleDebug
 ```
 
-Không coi một APK là bản phát hành ổn định nếu chưa kiểm tra xác thực, đồng bộ voice, xử lý lỗi/quota và xuất media riêng cho cả ba provider.
+APK debug: `app/build/outputs/apk/debug/app-debug.apk`.

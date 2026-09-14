@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - fix/provider-accuracy-v2.14
+      - fix/remove-azure-v2.15
 
 permissions:
   contents: read
@@ -26,6 +26,6 @@ jobs:
         run: gradle :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: PolyDub-Studio-v2.14.0-debug
+          name: PolyDub-Studio-v2.15.0-ElevenLabs-Vbee-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
