@@ -6,7 +6,8 @@ const {Pool}=pg;
 const app=express();
 app.disable("x-powered-by");
 app.use(express.json({limit:"2mb"}));
-const pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.NODE_ENV==="production"?{rejectUnauthorized:false}:undefined});
+const databaseSsl=process.env.DATABASE_SSL==="true";
+const pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:databaseSsl?{rejectUnauthorized:false}:false});
 const base=process.env.PUBLIC_BASE_URL;
 if(!base) throw new Error("PUBLIC_BASE_URL is required");
 
