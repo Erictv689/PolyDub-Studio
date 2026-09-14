@@ -26,23 +26,20 @@ const bearer=req=>{
 app.get("/health",(_,res)=>res.json({ok:true,service:"polydub-vbee"}));
 
 app.post("/v1/vbee/jobs",async(req,res)=>{
- const userToken=bearer(req),appId=(req.get("app-id")||"").trim(),owner=(req.get("x-polydub-owner")||"").trim();
- if(!userToken||!appId||owner.length<32)return res.status(401).json({error:"missing_credentials"});
- const {text,voiceCode,outputFormat="mp3",bitrate=128,speed=1,sampleRate=48000,emphasisIntensity,clientPause}=req.body||{};
- if(typeof text!=="string"||!text.trim()||text.length>100000||typeof voiceCode!=="string"||!voiceCode)return res.status(400).json({error:"invalid_request"});
+ const owner=(req.get("x-polydub-owner")||"").trim();
+ if(owner.length<32)return res.status(401).json({error:"missing_owner"});
  const id=crypto.randomUUID(),callbackToken=crypto.randomBytes(32).toString("hex");
- await pool.query("INSERT INTO vbee_jobs(id,callback_token,owner_hash,status) VALUES($1,$2,$3,'CREATING')",[id,callbackToken,hash(owner)]);
- const body={text:text.trim(),voiceCode,mode:"async",webhookUrl:`${base}/v1/vbee/callback/${id}/${callbackToken}`,outputFormat,bitrate,speed,sampleRate};
- if(Number.isInteger(emphasisIntensity))body.emphasisIntensity=emphasisIntensity;
- if(clientPause&&typeof clientPause==="object")body.clientPause=clientPause;
- try{
-  const upstream=await fetch("https://api.vbee.vn/v1/tts",{method:"POST",headers:{"content-type":"application/json","authorization":`Bearer ${userToken}`,"app-id":appId},body:JSON.stringify(body)});
-  const raw=await upstream.text();let data;try{data=JSON.parse(raw)}catch{data={error:raw.slice(0,500)}}
-  if(!upstream.ok){await pool.query("UPDATE vbee_jobs SET status='FAILED',error=$2,updated_at=now() WHERE id=$1",[id,JSON.stringify(data)]);return res.status(upstream.status).json(data)}
-  const requestId=data.requestId||data.request_id||null;
-  await pool.query("UPDATE vbee_jobs SET request_id=$2,status=$3,updated_at=now() WHERE id=$1",[id,requestId,data.status||"PROCESSING"]);
-  res.status(202).json({jobId:id,requestId,status:data.status||"PROCESSING"});
- }catch(e){await pool.query("UPDATE vbee_jobs SET status='FAILED',error=$2,updated_at=now() WHERE id=$1",[id,String(e)]);res.status(502).json({error:"vbee_unavailable"});}
+ await pool.query("INSERT INTO vbee_jobs(id,callback_token,owner_hash,status) VALUES($1,$2,$3,'REGISTERED')",[id,callbackToken,hash(owner)]);
+ res.status(201).json({jobId:id,status:"REGISTERED",webhookUrl:`${base}/v1/vbee/callback/${id}/${callbackToken}`});
+});
+
+app.post("/v1/vbee/jobs/:id/submitted",async(req,res)=>{
+ const owner=(req.get("x-polydub-owner")||"").trim();
+ if(owner.length<32)return res.status(401).json({error:"missing_owner"});
+ const requestId=String(req.body?.requestId||"").trim();
+ const result=await pool.query("UPDATE vbee_jobs SET request_id=$3,status='PROCESSING',updated_at=now() WHERE id=$1 AND owner_hash=$2",[req.params.id,hash(owner),requestId||null]);
+ if(!result.rowCount)return res.status(404).json({error:"job_not_found"});
+ res.json({ok:true,status:"PROCESSING"});
 });
 
 app.post("/v1/vbee/callback/:id/:token",async(req,res)=>{
