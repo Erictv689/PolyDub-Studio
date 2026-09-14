@@ -11,8 +11,8 @@ import java.util.*;
 
 public final class ElevenLabsClient {
     public static final class Voice {
-        public final String id,name,category,language,gender,accent;
-        Voice(JSONObject v){id=v.optString("voice_id");name=v.optString("name",id);category=v.optString("category","");JSONObject l=v.optJSONObject("labels");language=l==null?"":l.optString("language","");gender=l==null?"":l.optString("gender","");accent=l==null?"":l.optString("accent","");}
+        public final String id,name,category,language,gender,accent,previewUrl;
+        Voice(JSONObject v){id=v.optString("voice_id");name=v.optString("name",id);category=v.optString("category","");previewUrl=v.optString("preview_url","");JSONObject l=v.optJSONObject("labels");language=l==null?"":l.optString("language","");gender=l==null?"":l.optString("gender","");accent=l==null?"":l.optString("accent","");}
         @Override public String toString(){StringBuilder m=new StringBuilder();for(String x:new String[]{language,accent,gender,category})if(!x.isBlank()){if(m.length()>0)m.append(" • ");m.append(x);}return name+(m.length()==0?"":" • "+m);}
     }
     public static final class Model {
