@@ -1,69 +1,65 @@
-# PolyDub Studio 2.13
+# PolyDub Studio
 
-Sửa cơ chế vẽ viền tên nhà cung cấp để Android không ghi đè thành màu trắng: Azure Speech có chữ xanh dương và viền tím dày; Vbee AIVoice có chữ vàng đậm và viền xanh dương đậm dày.
+PolyDub Studio là ứng dụng Android thử nghiệm để tạo giọng thuyết minh từ SRT/TXT và ghép âm thanh vào video. Dự án tích hợp ba nhà cung cấp theo cùng một quy trình lựa chọn hồ sơ:
 
-Đổi tên nhà cung cấp sang chữ màu đơn với viền ngoài dày: ElevenLabs xám/viền trắng, Azure xanh dương/viền tím, Vbee vàng/viền xanh dương đậm.
+- ElevenLabs
+- Microsoft Azure Speech
+- Vbee AIVoice API
 
-Tên ba nhà cung cấp có gradient kèm viền trắng quanh từng ký tự; màu tiêu đề mục và dải xanh của nút chính được tăng đậm một tông.
+## Nguyên tắc hiển thị khả năng
 
-Thêm hệ màu riêng cho tiêu đề mục 1–6 và gradient thương hiệu cho ElevenLabs, Azure Speech, Vbee AIVoice.
+Ba nhà cung cấp ngang hàng trong giao diện, nhưng ứng dụng không giả định rằng mọi tài khoản hoặc mọi API đều có cùng tính năng.
 
-Bố cục Multi-Profile mới: Hồ sơ tài khoản → Tùy chọn voice → Voice/model và thông số. Đổi “Lọc voice” thành “Chọn tên voice”, đưa “Xóa tùy chỉnh” xuống một hàng riêng.
+- Chỉ hiển thị gói, quota, voice, model và quyền sử dụng khi API chính thức của chính hồ sơ đó trả về.
+- Phân biệt rõ: **khả dụng**, **không được tài khoản cấp quyền**, **nhà cung cấp không có API kiểm tra**, và **lỗi kết nối**.
+- Không suy đoán Free/Pro từ tên voice.
+- Không dùng danh sách voice hoặc giới hạn tài khoản viết cứng.
+- Không hiển thị số dư tự nhập như credits thật.
+- Không tự động luân phiên hồ sơ hoặc proxy để vượt hạn mức.
 
-Thêm bộ lọc động Quốc gia/vùng giọng và Giới tính cho cả ba nhà cung cấp, nút đồng bộ ngay theo hồ sơ, giữ tìm kiếm theo tên và bo tròn toàn bộ ô nhập liệu.
+## Trạng thái tích hợp hiện tại — v2.13.0
 
-Ba nhà cung cấp trong một mục Multi-Profile: ElevenLabs, Microsoft Azure Speech và Vbee AIVoice. Bản 2.7 tải toàn bộ voice khả dụng theo API có phân trang, tìm theo tên/ngôn ngữ/giới tính, hiển thị rõ provider khi xuất, hỗ trợ ElevenLabs Instant Voice Clone và Azure Personal Voice với consent. Vbee Personal Voice chưa được bật vì tài liệu API public chưa công bố endpoint upload.
+| Khả năng | ElevenLabs | Azure Speech | Vbee AIVoice |
+|---|---|---|---|
+| Xác thực hồ sơ | API key | Speech key + Region | App ID + Bearer token |
+| Danh sách voice | Có, lấy từ API tài khoản | Có, lấy từ endpoint theo Region | Đang cần xác minh lại theo tài liệu API chính thức |
+| Text-to-Speech | Có | Có | Có, nhưng client hiện tại cần sửa lại endpoint/giới hạn theo tài liệu chính thức |
+| Quota còn lại thật | API subscription có cung cấp | Speech key không cung cấp số dư còn lại | Chỉ hiển thị nếu API chính thức của tài khoản trả về |
+| Model/cài đặt | Lấy theo API và khả năng model | Voice locale/style + SSML do API trả về | Chỉ dùng tham số được tài liệu API công bố |
+| Voice clone | ElevenLabs IVC nếu tài khoản được quyền | Không coi là khả dụng chỉ với Speech key; Azure Personal Voice có quy trình quyền/consent riêng | Chưa bật nếu chưa có endpoint API chính thức cho hồ sơ |
+| STT/dịch phụ đề | Chưa triển khai hoàn chỉnh trong v2.13.0 | Chưa triển khai hoàn chỉnh trong v2.13.0 | Chưa triển khai hoàn chỉnh trong v2.13.0 |
 
-Ứng dụng Android tạo thuyết minh video hàng loạt bằng ElevenLabs.
+### Cảnh báo về bản v2.13.0
 
-## Multi-Profile Voice Studio (v2.6)
+Bản v2.13.0 là bản thử nghiệm, chưa phải bản phát hành hoàn chỉnh. Một số nhãn cũ về Azure/Vbee credits và đồng bộ tính năng có thể gây hiểu nhầm. Không nên xem số liệu cục bộ đó là số dư chính thức của nhà cung cấp.
 
-- Giao diện đen/xám và xanh dương; đã loại bỏ bảng màu tím.
-- Nội dung tự chừa vùng thanh trạng thái và thanh điều hướng trên Android mới.
-- Tăng kích thước tên ứng dụng, thu gọn tiêu đề chính còn tối đa hai dòng.
-- Hồ sơ trống hiển thị gọn, không mở popup cho tới khi có hồ sơ.
-- Lưu nhiều hồ sơ Azure Speech riêng biệt với Speech Key được mã hóa và Region đi kèm.
-- Chuyển thủ công giữa ElevenLabs và Azure Speech trước khi xuất.
-- Azure tải voice/model family trực tiếp theo Region; hỗ trợ Speed, Pitch, Volume, Speaking Style và Style Degree qua SSML.
-- Không hiển thị Stability/Similarity cho Azure vì Azure Speech không cung cấp các tham số đó.
-- Theo dõi số ký tự Azure đã tạo thành công trên thiết bị theo từng hồ sơ và từng tháng.
-- Cho phép khai báo hạn mức tháng của mỗi hồ sơ để tính tổng còn lại ước tính.
-- Khu vực xuất hiển thị lại dịch vụ, hồ sơ và voice/model đang dùng; tên nút MP3/MP4 đổi theo nhà cung cấp.
-- Gộp ElevenLabs, Azure Speech và Vbee vào một danh mục Tùy chọn Multi-Profile; chỉ mở phần của nhà cung cấp đang chọn.
-- Vbee lưu nhiều hồ sơ App ID + Bearer Token, tải voice Realtime, theo dõi điểm cục bộ theo credit factor.
-- Tùy chỉnh Vbee: Speed 0.25–1.9, bitrate MP3 và sample rate.
+Release kế tiếp phải loại bỏ:
 
-- Lưu nhiều hồ sơ ElevenLabs; mỗi API key được mã hóa bằng Android Keystore.
-- Chuyển thủ công giữa các hồ sơ và tải credit/voice riêng của hồ sơ đang chọn.
-- Nút **+ Thêm hồ sơ mới** hoạt động độc lập, xóa biểu mẫu và đưa con trỏ vào ô tên hồ sơ.
-- Nút **Cập nhật tổng credits** cộng credits còn lại, đã dùng và tổng hạn mức của mọi hồ sơ; hồ sơ lỗi được đếm riêng.
-- Hiển thị credits còn lại ngay cạnh từng tên hồ sơ sau khi cập nhật.
-- Tải danh sách voice và Voice ID trực tiếp từ tài khoản.
-- Chọn Flash v2.5, Turbo v2.5 hoặc Multilingual v2.
-- Điều chỉnh Speed, Stability, Similarity, Style và Speaker Boost.
-- Nhập SRT/TXT, tạo từng đoạn theo lô, ghép MP3 hoặc căn vào timeline video.
-- Không hỗ trợ xoay vòng tài khoản, proxy né giới hạn hoặc vượt credit.
+- hạn mức Azure/Vbee do người dùng tự khai báo nhưng được trình bày như credits thật;
+- nhận diện voice Vbee bằng danh sách tên viết cứng;
+- thông báo và mô tả OpenAI không liên quan;
+- các tuyên bố STT, dịch tự động hoặc voice clone chưa được triển khai thật.
 
-## Luồng xử lý
+## Luồng đang hoạt động
 
-1. Chọn video từ bộ nhớ Android (Storage Access Framework).
-2. Nhập SRT/TXT và chỉnh nội dung/timeline từng đoạn.
-3. Chọn thủ công hồ sơ ElevenLabs, voice và model.
-4. ElevenLabs tạo giọng đọc cho từng đoạn.
-5. FFmpeg căn thời gian, trộn âm thanh, burn phụ đề và xuất MP4.
+1. Chọn video trên Android.
+2. Nhập SRT/TXT và chỉnh nội dung/timeline.
+3. Chọn nhà cung cấp, hồ sơ và voice.
+4. Gọi TTS của nhà cung cấp đang chọn cho từng đoạn.
+5. Căn thời gian, ghép âm thanh/phụ đề và xuất MP3/MP4.
 
-Các API key được mã hóa bằng Android Keystore và không ghi thẳng vào mã nguồn.
+Khu vực xuất phải luôn hiển thị rõ nhà cung cấp, hồ sơ, voice và model/cài đặt đang được sử dụng.
+
+## Bảo mật
+
+Khóa/Token được lưu mã hóa bằng Android Keystore trên thiết bị và không được ghi vào mã nguồn. Người dùng chỉ nên nhập khóa của chính mình và chịu trách nhiệm về quyền sử dụng video, nội dung và mẫu giọng.
 
 ## Build
+
+Dự án cần Android SDK/JDK tương thích. Hãy dùng Gradle wrapper của repository khi wrapper đã được bổ sung và kiểm tra:
 
 ```bash
 ./gradlew assembleDebug
 ```
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`.
-
-## Lưu ý thực tế
-
-- OpenAI có giới hạn kích thước tệp nhận diện. Ứng dụng nén audio trước khi gửi; video rất dài cần chia audio thành nhiều phần ở bản tiếp theo.
-- Khóa API nhập trực tiếp trên thiết bị phù hợp cho dùng cá nhân. Khi phát hành công khai, nên dùng backend cấp token ngắn hạn để không gửi khóa dài hạn từ APK.
-- Người dùng chịu trách nhiệm có quyền xử lý video và giọng nói được tải lên.
+Không coi một APK là bản phát hành ổn định nếu chưa kiểm tra xác thực, đồng bộ voice, xử lý lỗi/quota và xuất media riêng cho cả ba provider.
