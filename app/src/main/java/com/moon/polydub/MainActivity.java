@@ -41,6 +41,7 @@ public class MainActivity extends Activity {
     private EditText elevenProfileName, elevenKeyInput;
     private SeekBar elevenSpeed, elevenStability, elevenSimilarity, elevenStyle;
     private CheckBox elevenBoost;
+    private Button createElevenClone;
     private TextView elevenAccount, elevenTotalCredits;
     private boolean creatingNewProfile;
     private final Map<String,Integer> remainingCredits = new HashMap<>();
@@ -52,7 +53,7 @@ public class MainActivity extends Activity {
     private CheckBox elevenRemoveNoise;
     private Uri azureConsentUri,azureTrainingUri;
     private final ArrayList<ElevenProfileStore.Profile> elevenProfiles = new ArrayList<>();
-    private final String[] elevenModelIds = {"eleven_flash_v2_5", "eleven_turbo_v2_5", "eleven_multilingual_v2"};
+    private final ArrayList<ElevenLabsClient.Model> elevenModels = new ArrayList<>();
     private Spinner azureProfile,azureRegion,azureVoice,azureStyle;
     private EditText azureProfileName,azureKeyInput,azureQuotaInput;
     private SeekBar azureSpeed,azurePitch,azureVolume,azureStyleDegree;
@@ -119,13 +120,13 @@ public class MainActivity extends Activity {
         elevenAccount = text("Chưa kết nối",12,0xFF9B93AD); eleven.addView(elevenAccount);
         elevenVoice = spinner(new String[]{"Kết nối để tải danh sách voice"}); eleven.addView(labeled("Voice / Voice ID",elevenVoice));
         elevenVoice.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){updateExportProviderSummary();}public void onNothingSelected(AdapterView<?> p){}});
-        elevenModel = spinner(new String[]{"Flash v2.5 – tiết kiệm 50%", "Turbo v2.5", "Multilingual v2 – giàu cảm xúc"}); eleven.addView(labeled("Model",elevenModel));
+        elevenModel = spinner(new String[]{"Kết nối để tải model được API cung cấp"}); eleven.addView(labeled("Model",elevenModel));
         elevenSpeed = setting(eleven,"Speed",70,120,100);
         elevenStability = setting(eleven,"Stability",0,100,50);
         elevenSimilarity = setting(eleven,"Similarity",0,100,75);
         elevenStyle = setting(eleven,"Style exaggeration",0,100,0);
         elevenBoost = new CheckBox(this); elevenBoost.setText("Speaker Boost"); elevenBoost.setTextColor(Color.WHITE); elevenBoost.setChecked(true); eleven.addView(elevenBoost);
-        eleven.addView(sectionTitle("Tạo Voice Clone trong tài khoản"));eleven.addView(text("Chỉ tải giọng của chính bạn hoặc giọng đã được chủ sở hữu cho phép.",12,0xFFFFB74D));elevenCloneName=edit("Tên voice mới");eleven.addView(elevenCloneName);Button pickElevenSamples=secondary("Chọn một hoặc nhiều file mẫu giọng");eleven.addView(pickElevenSamples);elevenCloneFiles=text("Chưa chọn file",12,0xFF9B93AD);eleven.addView(elevenCloneFiles);elevenRemoveNoise=new CheckBox(this);elevenRemoveNoise.setText("Giảm tiếng ồn nền");elevenRemoveNoise.setTextColor(Color.WHITE);eleven.addView(elevenRemoveNoise);Button createElevenClone=primary("Tạo & đồng bộ Voice Clone");eleven.addView(createElevenClone);pickElevenSamples.setOnClickListener(v->pickAudio(PICK_ELEVEN_SAMPLES,true));createElevenClone.setOnClickListener(v->createElevenVoice());
+        eleven.addView(sectionTitle("Tạo Voice Clone trong tài khoản"));eleven.addView(text("Chỉ tải giọng của chính bạn hoặc giọng đã được chủ sở hữu cho phép.",12,0xFFFFB74D));elevenCloneName=edit("Tên voice mới");eleven.addView(elevenCloneName);Button pickElevenSamples=secondary("Chọn một hoặc nhiều file mẫu giọng");eleven.addView(pickElevenSamples);elevenCloneFiles=text("Chưa chọn file",12,0xFF9B93AD);eleven.addView(elevenCloneFiles);elevenRemoveNoise=new CheckBox(this);elevenRemoveNoise.setText("Giảm tiếng ồn nền");elevenRemoveNoise.setTextColor(Color.WHITE);eleven.addView(elevenRemoveNoise);createElevenClone=primary("Tạo & đồng bộ Voice Clone");createElevenClone.setEnabled(false);createElevenClone.setAlpha(.45f);eleven.addView(createElevenClone);pickElevenSamples.setOnClickListener(v->pickAudio(PICK_ELEVEN_SAMPLES,true));createElevenClone.setOnClickListener(v->createElevenVoice());
         saveProfile.setOnClickListener(v->saveElevenProfile());deleteProfile.setOnClickListener(v->deleteElevenProfile());
         addProfile.setOnClickListener(v->startNewProfile());
         refreshCredits.setOnClickListener(v->refreshAllCredits());
@@ -279,9 +280,10 @@ public class MainActivity extends Activity {
         },"Đã cập nhật tổng credits");
     }
 
-    private void connectActiveEleven(){String value=elevenKeyInput.getText().toString().trim();int pos=elevenProfile.getSelectedItemPosition();if(pos<0||pos>=elevenProfiles.size()){toast("Hãy lưu hồ sơ trước");return;}if(value.isEmpty()){toast("Hồ sơ chưa có API key");return;}ElevenProfileStore.Profile p=elevenProfiles.get(pos);try{secure.save(this,"eleven_"+p.id,value);profileStore.active(this,p.id);}catch(Exception e){error(e.getMessage());return;}busy("Đang tải voice của "+p.name+"…",()->{ElevenLabsClient c=new ElevenLabsClient(value);List<ElevenLabsClient.Voice> list=c.voices();String info=c.subscription();allElevenVoices.clear();allElevenVoices.addAll(list);elevenVoices.clear();elevenVoices.addAll(list);runOnUiThread(()->elevenAccount.setText(p.name+" • "+info+" • "+list.size()+" voices"));},"Đã chuyển sang "+p.name,()->{updateVoiceFacets();refreshElevenVoices();});}
+    private void connectActiveEleven(){String value=elevenKeyInput.getText().toString().trim();int pos=elevenProfile.getSelectedItemPosition();if(pos<0||pos>=elevenProfiles.size()){toast("Hãy lưu hồ sơ trước");return;}if(value.isEmpty()){toast("Hồ sơ chưa có API key");return;}ElevenProfileStore.Profile p=elevenProfiles.get(pos);try{secure.save(this,"eleven_"+p.id,value);profileStore.active(this,p.id);}catch(Exception e){error(e.getMessage());return;}busy("Đang đồng bộ quyền, model và voice của "+p.name+"…",()->{ElevenLabsClient c=new ElevenLabsClient(value);ElevenLabsClient.CreditInfo cap=c.credits();List<ElevenLabsClient.Model> models=c.models();List<ElevenLabsClient.Voice> list=c.voices();allElevenVoices.clear();allElevenVoices.addAll(list);elevenVoices.clear();elevenVoices.addAll(list);elevenModels.clear();elevenModels.addAll(models);runOnUiThread(()->{elevenAccount.setText(p.name+" • "+cap.tier+" • Còn "+cap.remaining+"/"+cap.limit+" • "+list.size()+" voices");refreshElevenModels();createElevenClone.setEnabled(cap.instantVoiceCloning);createElevenClone.setAlpha(cap.instantVoiceCloning?1f:.45f);});},"Đã đồng bộ "+p.name,()->{updateVoiceFacets();refreshElevenVoices();});}
     private String selectedElevenVoice(){int p=elevenVoice.getSelectedItemPosition();return p>=0&&p<elevenVoices.size()?elevenVoices.get(p).id:"";}
-    private ElevenLabsClient.Settings elevenSettings(){ElevenLabsClient.Settings s=new ElevenLabsClient.Settings();s.model=elevenModelIds[elevenModel.getSelectedItemPosition()];s.speed=elevenSpeed.getProgress()/100d;s.stability=elevenStability.getProgress()/100d;s.similarity=elevenSimilarity.getProgress()/100d;s.style=elevenStyle.getProgress()/100d;s.speakerBoost=elevenBoost.isChecked();return s;}
+    private ElevenLabsClient.Settings elevenSettings(){ElevenLabsClient.Settings s=new ElevenLabsClient.Settings();int mi=elevenModel.getSelectedItemPosition();if(mi<0||mi>=elevenModels.size())throw new IllegalStateException("Hãy kết nối và chọn model ElevenLabs");s.model=elevenModels.get(mi).id;s.speed=elevenSpeed.getProgress()/100d;s.stability=elevenStability.getProgress()/100d;s.similarity=elevenSimilarity.getProgress()/100d;s.style=elevenStyle.getProgress()/100d;s.speakerBoost=elevenBoost.isChecked();return s;}
+    private void refreshElevenModels(){String[] names=new String[elevenModels.size()];for(int i=0;i<names.length;i++)names[i]=elevenModels.get(i).toString();elevenModel.setAdapter(darkAdapter(names));}
     private void refreshElevenVoices(){String[] names=new String[elevenVoices.size()];for(int i=0;i<names.length;i++)names[i]=elevenVoices.get(i).toString();elevenVoice.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,names){public View getView(int p,View v,android.view.ViewGroup g){TextView t=(TextView)super.getView(p,v,g);t.setTextColor(Color.WHITE);return t;}});}
 
     private void initializeAzureProfiles(){azureProfiles.clear();azureProfiles.addAll(azureStore.list(this));refreshAzureProfiles();}
