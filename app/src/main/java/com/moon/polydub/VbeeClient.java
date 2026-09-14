@@ -12,7 +12,7 @@ public final class VbeeClient{
   // Vbee Realtime API currently documents exactly these voice codes. Do not infer from display names.
   return Set.of(
    "hn_female_ngochuyen_full_48k-fhg",
-   "sg_female_tuongvy_full_48k-fhg",
+   "sg_female_tuongvy_call_44k-fhg",
    "hn_female_maiphuong_vdts_48k-fhg",
    "sg_female_lantrinh_vdts_48k-fhg",
    "sg_female_thaotrinh_full_48k-fhg"
