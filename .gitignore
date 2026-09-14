@@ -1,0 +1,27 @@
+# Android/Gradle build output
+.gradle/
+build/
+**/build/
+buildtmp/
+
+# Local SDK and IDE settings
+local.properties
+.idea/
+*.iml
+
+# Signing credentials
+*.jks
+*.keystore
+keystore.properties
+
+# Generated packages and binaries
+deliverables/
+*.apk
+*.aab
+*.dex
+*.class
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+*.swp
