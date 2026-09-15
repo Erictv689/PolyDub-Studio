@@ -19,7 +19,7 @@ public final class WhisperNative {
         for(int i=0;i<values.length();i++){
             JSONObject x=values.getJSONObject(i);
             String text=x.getString("text").trim();
-            if(!text.isEmpty())segments.add(new Segment(x.getDouble("start"),x.getDouble("end"),text,text));
+            if(!text.isEmpty())segments.add(new Segment(x.getDouble("start"),x.getDouble("end"),text));
         }
         return new Result(json.optString("language","auto"),segments);
     }
