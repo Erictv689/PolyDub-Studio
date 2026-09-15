@@ -31,11 +31,12 @@ public final class InAppVideoPlayer extends FrameLayout {
     private FloatListener floatListener;
     private boolean floating;
     private boolean seeking;
+    private boolean prepared;
     private float scale = 1f;
     private float dragX, dragY;
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
-            if (video.isPrepared()) {
+            if (prepared) {
                 int p = video.getCurrentPosition(), d = video.getDuration();
                 if (!seeking && d > 0) seek.setProgress((int)(1000L * p / d));
                 current.setText(format(p)); duration.setText(format(d));
@@ -52,13 +53,7 @@ public final class InAppVideoPlayer extends FrameLayout {
         setClipChildren(false);
         setClipToPadding(false);
 
-        video = new VideoView(context) {
-            private boolean prepared;
-            @Override public void setOnPreparedListener(android.media.MediaPlayer.OnPreparedListener l) {
-                super.setOnPreparedListener(mp -> { prepared=true; if(l!=null)l.onPrepared(mp); });
-            }
-            boolean isPreparedInternal(){ return prepared; }
-        };
+        video = new VideoView(context);
         addView(video, new LayoutParams(-1,-1));
 
         controls = new FrameLayout(context);
@@ -115,6 +110,7 @@ public final class InAppVideoPlayer extends FrameLayout {
             if(e.getActionMasked()==MotionEvent.ACTION_MOVE){setTranslationX(e.getRawX()-dragX);setTranslationY(e.getRawY()-dragY);return true;}
             return true;
         });
+        video.setOnPreparedListener(mp->{prepared=true;duration.setText(format(mp.getDuration()));showControls();});
         video.setOnCompletionListener(mp->{play.setText("▶");showControls();});
         handler.post(ticker);
     }
