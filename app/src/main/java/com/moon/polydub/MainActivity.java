@@ -70,6 +70,8 @@ public class MainActivity extends Activity {
     private CheckBox burnSubs;
     private Uri videoUri;
     private File cachedVideo;
+    private String cachedVoiceSignature = "";
+    private final ArrayList<File> cachedVoiceFiles = new ArrayList<>();
     private String[] languageNames = {"Tiếng Việt", "English", "中文", "日本語", "한국어", "ไทย", "Français", "Español", "Deutsch", "Italiano", "Português", "Bahasa Indonesia"};
 
     @Override public void onCreate(Bundle state) {
@@ -258,10 +260,31 @@ public class MainActivity extends Activity {
     }
 
     private ArrayList<File> generateVoiceFiles() throws Exception {
-        File dir=new File(getCacheDir(),"voices_v2");dir.mkdirs();ArrayList<File> out=new ArrayList<>();
+        String signature=voiceSignature();
+        if(signature.equals(cachedVoiceSignature)&&!cachedVoiceFiles.isEmpty()){
+            boolean complete=true;for(File f:cachedVoiceFiles)if(f==null||!f.exists()||f.length()==0){complete=false;break;}
+            if(complete){runOnUiThread(()->status.setText("Đang dùng lại audio xem thử — không gọi API lần nữa"));return new ArrayList<>(cachedVoiceFiles);}
+        }
+        File dir=new File(getCacheDir(),"voices_v3/"+Integer.toHexString(signature.hashCode()));dir.mkdirs();ArrayList<File> out=new ArrayList<>();
         if(ttsProvider.getSelectedItemPosition()==1){VbeeProfileStore.Profile profile=activeVbeeProfile();VbeeClient api=new VbeeClient(profile.appId,activeVbeeToken(),profile.id);VbeeClient.Voice voice=selectedVbeeVoice();VbeeClient.Settings settings=vbeeSettings();for(int i=0;i<segments.size();i++){int current=i+1;String spoken=segments.get(i).translated;String mode=voice.realtime&&spoken.codePointCount(0,spoken.length())<=300?"Realtime":"Batch";runOnUiThread(()->status.setText("Vbee "+mode+" "+current+"/"+segments.size()+"…"));out.add(api.speech(dir,i,spoken,voice,settings));vbeeUsage.add(this,profile.id,Math.round(spoken.codePointCount(0,spoken.length())*voice.factor));}}
         else{ElevenLabsClient api=new ElevenLabsClient(activeElevenKey());ElevenLabsClient.Settings settings=elevenSettings();String voiceId=selectedElevenVoice();for(int i=0;i<segments.size();i++){int current=i+1;runOnUiThread(()->status.setText("ElevenLabs "+current+"/"+segments.size()+"…"));out.add(api.speech(dir,i,segments.get(i).translated,voiceId,settings));}}
+        cachedVoiceSignature=signature;cachedVoiceFiles.clear();cachedVoiceFiles.addAll(out);
         return out;
+    }
+
+    private String voiceSignature(){
+        StringBuilder s=new StringBuilder();
+        s.append(ttsProvider.getSelectedItemPosition()).append('|').append(originalAudio==null?-1:originalAudio.getSelectedItemPosition()).append('|');
+        if(ttsProvider.getSelectedItemPosition()==0){
+            s.append(selectedElevenVoice()).append('|').append(elevenModel==null?-1:elevenModel.getSelectedItemPosition()).append('|')
+             .append(elevenSpeed.getProgress()).append('|').append(elevenStability.getProgress()).append('|')
+             .append(elevenSimilarity.getProgress()).append('|').append(elevenStyle.getProgress()).append('|').append(elevenBoost.isChecked());
+        }else{
+            VbeeClient.Voice v=selectedVbeeVoice();s.append(v==null?"":v.toString()).append('|').append(vbeeSpeed.getProgress()).append('|')
+             .append(vbeeBitrate.getSelectedItemPosition()).append('|').append(vbeeSampleRate.getSelectedItemPosition());
+        }
+        for(Segment x:segments)s.append('|').append(x.start).append('|').append(x.end).append('|').append(x.translated);
+        return s.toString();
     }
 
     private boolean ttsReady(){
