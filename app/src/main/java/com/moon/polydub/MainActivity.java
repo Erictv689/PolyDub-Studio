@@ -40,6 +40,8 @@ public class MainActivity extends Activity {
     private MediaPlayer previewPlayer;
     private ProgressBar progress;
     private Spinner language, originalAudio, ttsProvider, outputProvider,voiceCountry,voiceGender;
+    private Spinner sttEngine, whisperModel;
+    private TextView whisperModelStatus;
     private Spinner elevenProfile, elevenVoice, elevenModel;
     private EditText elevenProfileName, elevenKeyInput;
     private SeekBar elevenSpeed, elevenStability, elevenSimilarity, elevenStyle;
@@ -101,7 +103,20 @@ public class MainActivity extends Activity {
         LinearLayout source = panel(); source.addView(sectionTitle("1  Video nguồn"));
         sourceLabel = text("Chưa chọn video", 14, 0xFFB8B1CA); source.addView(sourceLabel);
         Button pick = primary("Chọn video từ điện thoại"); pick.setOnClickListener(v -> pickVideo()); source.addView(pick);
-        Button autoTranslate=primary("✦ Tự động nhận dạng & dịch video"); autoTranslate.setOnClickListener(v->autoTranscribeAndTranslate()); source.addView(autoTranslate); source.addView(text("ElevenLabs Scribe tạo transcript/timestamp; Google ML Kit tải mô hình dịch về thiết bị ở lần dùng đầu.",11,0xFFFFB74D));
+        sttEngine=spinner(new String[]{"Whisper trên thiết bị • miễn phí","ElevenLabs Scribe • nhanh, dùng credits"});
+        source.addView(labeled("Cách nhận dạng lời nói",sttEngine));
+        whisperModel=spinner(new String[]{"tiny • 75 MB • nhanh","base • 142 MB • cân bằng","small • 466 MB • chính xác hơn"});
+        source.addView(labeled("Model Whisper đa ngôn ngữ",whisperModel));
+        whisperModelStatus=text("",12,0xFF9B93AD);source.addView(whisperModelStatus);
+        LinearLayout modelButtons=new LinearLayout(this);modelButtons.setOrientation(LinearLayout.HORIZONTAL);
+        Button downloadWhisper=secondary("Tải/tiếp tục model");Button deleteWhisper=secondary("Xóa model");
+        modelButtons.addView(downloadWhisper,weight());modelButtons.addView(deleteWhisper,weight());source.addView(modelButtons);
+        downloadWhisper.setOnClickListener(v->downloadSelectedWhisperModel());deleteWhisper.setOnClickListener(v->deleteSelectedWhisperModel());
+        whisperModel.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?>p,View v,int pos,long id){updateWhisperModelStatus();}public void onNothingSelected(AdapterView<?>p){}});
+        sttEngine.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?>p,View v,int pos,long id){boolean local=pos==0;whisperModel.setVisibility(local?View.VISIBLE:View.GONE);whisperModelStatus.setVisibility(local?View.VISIBLE:View.GONE);modelButtons.setVisibility(local?View.VISIBLE:View.GONE);}public void onNothingSelected(AdapterView<?>p){}});
+        Button autoTranslate=primary("✦ Tự động nhận dạng & dịch video"); autoTranslate.setOnClickListener(v->autoTranscribeAndTranslate()); source.addView(autoTranslate);
+        source.addView(text("Whisper xử lý PCM trên điện thoại và không dùng credits. Scribe là lựa chọn nhanh. Google ML Kit dịch văn bản trên thiết bị.",11,0xFFFFB74D));
+        updateWhisperModelStatus();
         videoPlayer = new InAppVideoPlayer(this);
         previewVideo = videoPlayer.videoView();
         videoPlayer.setVisibility(View.GONE);
@@ -213,7 +228,43 @@ public class MainActivity extends Activity {
     }
 
     private String targetLanguageCode(){String[] codes={"vi","en","zh","ja","ko","th","fr","es","de","it","pt","id"};int p=language.getSelectedItemPosition();return p>=0&&p<codes.length?codes[p]:"vi";}
-    private void autoTranscribeAndTranslate(){if(videoUri==null){toast("Hãy chọn video trước");return;}String key=activeElevenKey();if(key.isBlank()){toast("Hãy lưu API key ElevenLabs đã bật Speech to Text");return;}busy("Đang gửi video tới ElevenLabs Scribe để nhận dạng…",()->{if(cachedVideo==null)cachedVideo=FileTools.copyToCache(this,videoUri,"source_video_stt");ElevenSttClient.Result transcript=new ElevenSttClient(key).transcribe(cachedVideo);if(transcript.segments.isEmpty())throw new java.io.IOException("ElevenLabs không nhận dạng được lời nói trong video");String target=targetLanguageCode();runOnUiThread(()->status.setText("Đã nhận dạng "+transcript.segments.size()+" đoạn • đang tải/chạy mô hình dịch "+transcript.languageCode+" → "+target+"…"));OnDeviceTranslator.translate(transcript.segments,transcript.languageCode,target);segments.clear();segments.addAll(transcript.segments);},"Đã nhận dạng và dịch tự động — hãy kiểm tra, sửa Timeline trước khi tạo giọng",this::refreshTimeline);}
+    private String selectedWhisperModel(){int p=whisperModel==null?1:whisperModel.getSelectedItemPosition();return p==0?"tiny":p==2?"small":"base";}
+    private void updateWhisperModelStatus(){if(whisperModelStatus==null)return;String name=selectedWhisperModel();boolean ok=WhisperModelManager.installed(this,name);whisperModelStatus.setText(ok?"✓ Model "+name+" đã sẵn sàng":"Chưa tải model "+name+" • tải một lần, dùng ngoại tuyến");whisperModelStatus.setTextColor(ok?0xFF00C853:0xFFFFB74D);}
+    private void downloadSelectedWhisperModel(){String name=selectedWhisperModel();busy("Chuẩn bị tải Whisper "+name+"…",()->WhisperModelManager.ensure(this,name,(pct,msg)->runOnUiThread(()->status.setText(msg))),"Model Whisper "+name+" đã sẵn sàng",this::updateWhisperModelStatus);}
+    private void deleteSelectedWhisperModel(){String name=selectedWhisperModel();new AlertDialog.Builder(this).setTitle("Xóa model Whisper "+name+"?").setMessage("Có thể tải lại sau. Việc này không xóa video hoặc Timeline.").setNegativeButton("Hủy",null).setPositiveButton("Xóa",(d,w)->{WhisperModelManager.delete(this,name);updateWhisperModelStatus();toast("Đã xóa model "+name);}).show();}
+
+    private void autoTranscribeAndTranslate(){
+        if(videoUri==null){toast("Hãy chọn video trước");return;}
+        if(sttEngine!=null&&sttEngine.getSelectedItemPosition()==0)autoTranscribeWhisper();else autoTranscribeScribe();
+    }
+    private void autoTranscribeWhisper(){
+        String modelName=selectedWhisperModel();
+        busy("Đang chuẩn bị Whisper "+modelName+"…",()->{
+            if(cachedVideo==null)cachedVideo=FileTools.copyToCache(this,videoUri,"source_video_whisper");
+            File model=WhisperModelManager.ensure(this,modelName,(pct,msg)->runOnUiThread(()->status.setText(msg)));
+            runOnUiThread(()->status.setText("Đang tách audio PCM mono 16 kHz…"));
+            File wav=MediaEngine.extractWhisperPcm(this,cachedVideo);
+            runOnUiThread(()->status.setText("Whisper "+modelName+" đang nhận dạng trên điện thoại…"));
+            WhisperNative.Result transcript=WhisperNative.transcribe(model,wav);
+            if(transcript.segments.isEmpty())throw new java.io.IOException("Whisper không nhận dạng được lời nói trong video");
+            String target=targetLanguageCode();
+            runOnUiThread(()->status.setText("Whisper đã tạo "+transcript.segments.size()+" đoạn • đang dịch "+transcript.languageCode+" → "+target+"…"));
+            OnDeviceTranslator.translate(transcript.segments,transcript.languageCode,target);
+            segments.clear();segments.addAll(transcript.segments);
+        },"Whisper đã nhận dạng và dịch — hãy kiểm tra Timeline",()->{updateWhisperModelStatus();refreshTimeline();});
+    }
+    private void autoTranscribeScribe(){
+        String key=activeElevenKey();if(key.isBlank()){toast("Hãy lưu API key ElevenLabs đã bật Speech to Text");return;}
+        busy("Đang gửi video tới ElevenLabs Scribe để nhận dạng…",()->{
+            if(cachedVideo==null)cachedVideo=FileTools.copyToCache(this,videoUri,"source_video_stt");
+            ElevenSttClient.Result transcript=new ElevenSttClient(key).transcribe(cachedVideo);
+            if(transcript.segments.isEmpty())throw new java.io.IOException("ElevenLabs không nhận dạng được lời nói trong video");
+            String target=targetLanguageCode();
+            runOnUiThread(()->status.setText("Đã nhận dạng "+transcript.segments.size()+" đoạn • đang dịch "+transcript.languageCode+" → "+target+"…"));
+            OnDeviceTranslator.translate(transcript.segments,transcript.languageCode,target);
+            segments.clear();segments.addAll(transcript.segments);
+        },"Đã nhận dạng và dịch tự động — hãy kiểm tra Timeline",this::refreshTimeline);
+    }
 
     private void pickVideo() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT); i.setType("video/*"); i.addCategory(Intent.CATEGORY_OPENABLE); startActivityForResult(i, PICK_VIDEO);
