@@ -19,13 +19,13 @@ import java.util.Locale;
 public final class InAppVideoPlayer extends FrameLayout {
     public interface FloatListener { void onFloatChanged(boolean floating); }
 
-    private final VideoView video;
-    private final FrameLayout controls;
-    private final TextView play;
-    private final TextView current;
-    private final TextView duration;
-    private final TextView pip;
-    private final SeekBar seek;
+    private VideoView video;
+    private FrameLayout controls;
+    private TextView play;
+    private TextView current;
+    private TextView duration;
+    private TextView pip;
+    private SeekBar seek;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ScaleGestureDetector scaleDetector;
     private FloatListener floatListener;
