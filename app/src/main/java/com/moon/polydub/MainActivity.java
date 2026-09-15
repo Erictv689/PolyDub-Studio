@@ -35,6 +35,8 @@ public class MainActivity extends Activity {
     private LinearLayout root, timeline;
     private TextView status, sourceLabel;
     private VideoView previewVideo;
+    private InAppVideoPlayer videoPlayer;
+    private FrameLayout appCanvas, stickyVideoSlot;
     private MediaPlayer previewPlayer;
     private ProgressBar progress;
     private Spinner language, originalAudio, ttsProvider, outputProvider,voiceCountry,voiceGender;
@@ -77,10 +79,18 @@ public class MainActivity extends Activity {
     }
 
     private void showEditor() {
+        appCanvas = new FrameLayout(this);
+        LinearLayout shell = column(0);
+        appCanvas.addView(shell, new FrameLayout.LayoutParams(-1,-1));
+        stickyVideoSlot = new FrameLayout(this);
+        stickyVideoSlot.setVisibility(View.GONE);
+        shell.addView(stickyVideoSlot, new LinearLayout.LayoutParams(-1,0));
         ScrollView scroll = new ScrollView(this);
         root = column(20); root.setPadding(dp(18), dp(18), dp(18), dp(40));
         root.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(dp(18),dp(18)+insets.getSystemWindowInsetTop(),dp(18),dp(40)+insets.getSystemWindowInsetBottom());return insets;});
-        scroll.addView(root); setContentView(scroll);
+        scroll.addView(root);
+        shell.addView(scroll, new LinearLayout.LayoutParams(-1,0,1f));
+        setContentView(appCanvas);
 
         TextView brand = text("POLYDUB STUDIO", 20, 0xFF3298E8); brand.setTypeface(Typeface.DEFAULT_BOLD); root.addView(brand);
         TextView title = text("Dịch & thuyết minh video bằng AI", 22, Color.WHITE); title.setTypeface(Typeface.DEFAULT_BOLD); title.setPadding(0,dp(8),0,dp(4)); title.setMaxLines(2); root.addView(title);
@@ -90,7 +100,11 @@ public class MainActivity extends Activity {
         sourceLabel = text("Chưa chọn video", 14, 0xFFB8B1CA); source.addView(sourceLabel);
         Button pick = primary("Chọn video từ điện thoại"); pick.setOnClickListener(v -> pickVideo()); source.addView(pick);
         Button autoTranslate=primary("✦ Tự động nhận dạng & dịch video"); autoTranslate.setOnClickListener(v->autoTranscribeAndTranslate()); source.addView(autoTranslate); source.addView(text("ElevenLabs Scribe tạo transcript/timestamp; Google ML Kit tải mô hình dịch về thiết bị ở lần dùng đầu.",11,0xFFFFB74D));
-        previewVideo = new VideoView(this); previewVideo.setVisibility(View.GONE); previewVideo.setMediaController(new MediaController(this)); source.addView(previewVideo, match(dp(220)));
+        videoPlayer = new InAppVideoPlayer(this);
+        previewVideo = videoPlayer.videoView();
+        videoPlayer.setVisibility(View.GONE);
+        videoPlayer.setFloatListener(this::setVideoFloating);
+        stickyVideoSlot.addView(videoPlayer, new FrameLayout.LayoutParams(-1,-1));
         root.addView(source);
 
         LinearLayout ai = panel(); ai.addView(sectionTitle("2  Thiết lập dự án"));
@@ -164,6 +178,38 @@ public class MainActivity extends Activity {
         status = text("Sẵn sàng", 13, 0xFF9B93AD); status.setPadding(0,dp(8),0,0); root.addView(status);
     }
 
+    private void showVideoPlayer() {
+        if (videoPlayer == null) return;
+        videoPlayer.setVisibility(View.VISIBLE);
+        stickyVideoSlot.setVisibility(View.VISIBLE);
+        ViewGroup.LayoutParams lp = stickyVideoSlot.getLayoutParams();
+        lp.height = dp(220); stickyVideoSlot.setLayoutParams(lp);
+        videoPlayer.showControls();
+    }
+
+    private void setVideoFloating(boolean floating) {
+        if (videoPlayer == null || appCanvas == null || stickyVideoSlot == null) return;
+        ViewGroup old = (ViewGroup) videoPlayer.getParent();
+        if (old != null) old.removeView(videoPlayer);
+        if (floating) {
+            stickyVideoSlot.setVisibility(View.GONE);
+            ViewGroup.LayoutParams slot = stickyVideoSlot.getLayoutParams();
+            slot.height = 0; stickyVideoSlot.setLayoutParams(slot);
+            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(dp(270), dp(152), Gravity.BOTTOM | Gravity.END);
+            p.setMargins(dp(12),dp(12),dp(12),dp(26));
+            appCanvas.addView(videoPlayer,p);
+            videoPlayer.setElevation(dp(18));
+            videoPlayer.setFloatingState(true);
+        } else {
+            stickyVideoSlot.setVisibility(View.VISIBLE);
+            ViewGroup.LayoutParams slot = stickyVideoSlot.getLayoutParams();
+            slot.height = dp(220); stickyVideoSlot.setLayoutParams(slot);
+            stickyVideoSlot.addView(videoPlayer,new FrameLayout.LayoutParams(-1,-1));
+            videoPlayer.setElevation(0);
+            videoPlayer.setFloatingState(false);
+        }
+    }
+
     private String targetLanguageCode(){String[] codes={"vi","en","zh","ja","ko","th","fr","es","de","it","pt","id"};int p=language.getSelectedItemPosition();return p>=0&&p<codes.length?codes[p]:"vi";}
     private void autoTranscribeAndTranslate(){if(videoUri==null){toast("Hãy chọn video trước");return;}String key=activeElevenKey();if(key.isBlank()){toast("Hãy lưu API key ElevenLabs đã bật Speech to Text");return;}busy("Đang gửi video tới ElevenLabs Scribe để nhận dạng…",()->{if(cachedVideo==null)cachedVideo=FileTools.copyToCache(this,videoUri,"source_video_stt");ElevenSttClient.Result transcript=new ElevenSttClient(key).transcribe(cachedVideo);if(transcript.segments.isEmpty())throw new java.io.IOException("ElevenLabs không nhận dạng được lời nói trong video");String target=targetLanguageCode();runOnUiThread(()->status.setText("Đã nhận dạng "+transcript.segments.size()+" đoạn • đang tải/chạy mô hình dịch "+transcript.languageCode+" → "+target+"…"));OnDeviceTranslator.translate(transcript.segments,transcript.languageCode,target);segments.clear();segments.addAll(transcript.segments);},"Đã nhận dạng và dịch tự động — hãy kiểm tra, sửa Timeline trước khi tạo giọng",this::refreshTimeline);}
 
@@ -175,7 +221,7 @@ public class MainActivity extends Activity {
         if (request == PICK_VIDEO && result == RESULT_OK && data != null) {
             videoUri = data.getData(); if (videoUri == null) return;
             getContentResolver().takePersistableUriPermission(videoUri, data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            sourceLabel.setText("✓ " + videoUri.getLastPathSegment()); cachedVideo = null; previewVideo.setVisibility(View.VISIBLE); previewVideo.setVideoURI(videoUri); previewVideo.seekTo(1); status.setText("Đã chọn video. Có thể phát video gốc ngay tại đây.");
+            sourceLabel.setText("✓ " + videoUri.getLastPathSegment()); cachedVideo = null; showVideoPlayer(); previewVideo.setVideoURI(videoUri); previewVideo.seekTo(1); status.setText("Đã chọn video. Có thể phát video gốc ngay tại đây.");
         } else if(request==IMPORT_SUBTITLE && result==RESULT_OK && data!=null && data.getData()!=null){
             Uri uri=data.getData();busy("Đang đọc phụ đề…",()->{String content;try(java.io.InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new java.io.IOException("Không mở được file");content=new String(in.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);}List<Segment> parsed=SubtitleParser.parse(content);segments.clear();segments.addAll(parsed);},"Đã nhập file phụ đề",this::refreshTimeline);
         }else if(request==PICK_ELEVEN_SAMPLES&&result==RESULT_OK&&data!=null){elevenSampleUris.clear();if(data.getClipData()!=null)for(int i=0;i<data.getClipData().getItemCount();i++)elevenSampleUris.add(data.getClipData().getItemAt(i).getUri());else if(data.getData()!=null)elevenSampleUris.add(data.getData());elevenCloneFiles.setText("Đã chọn "+elevenSampleUris.size()+" file mẫu");}
@@ -191,7 +237,7 @@ public class MainActivity extends Activity {
     private void playPreviewFile(File file){runOnUiThread(()->{try{stopPreviewPlayer();previewPlayer=new MediaPlayer();previewPlayer.setDataSource(file.getAbsolutePath());previewPlayer.setOnPreparedListener(MediaPlayer::start);previewPlayer.setOnCompletionListener(p->stopPreviewPlayer());previewPlayer.prepareAsync();}catch(Exception e){toast("Không phát được audio mẫu: "+e.getMessage());stopPreviewPlayer();}});}
     private void previewElevenVoice(){int pos=elevenVoice.getSelectedItemPosition();if(pos<0||pos>=elevenVoices.size()){toast("Hãy chọn voice ElevenLabs trước");return;}playPreviewUrl(elevenVoices.get(pos).previewUrl);}
     private void previewVbeeVoice(){if(!ttsReady()||ttsProvider.getSelectedItemPosition()!=1)return;VbeeProfileStore.Profile profile=activeVbeeProfile();VbeeClient.Voice voice=selectedVbeeVoice();busy("Đang tạo audio nghe thử Vbee…",()->{File dir=new File(getCacheDir(),"voice_preview");dir.mkdirs();File f=new VbeeClient(profile.appId,activeVbeeToken(),profile.id).speech(dir,9998,"Xin chào, đây là giọng đọc thử trên PolyDub Studio.",voice,vbeeSettings());vbeeUsage.add(this,profile.id,Math.round(55*voice.factor));playPreviewFile(f);},"Đang phát audio mẫu Vbee");}
-    private void previewProject(){if(videoUri==null){toast("Hãy chọn video trước");return;}if(!ttsReady()||segments.isEmpty()){toast("Hãy nhập SRT/TXT và chọn voice trước");return;}busy("Đang tạo bản xem thử bằng API thật…",()->{if(cachedVideo==null)cachedVideo=FileTools.copyToCache(this,videoUri,"source_video.mp4");ArrayList<File> audio=generateVoiceFiles();runOnUiThread(()->status.setText("Đang ghép bản xem thử…"));float volume=originalAudio.getSelectedItemPosition()==0?1f:originalAudio.getSelectedItemPosition()==1?.35f:0f;File rendered=MediaEngine.render(this,cachedVideo,segments,audio,volume,burnSubs.isChecked());runOnUiThread(()->{previewVideo.setVisibility(View.VISIBLE);previewVideo.setVideoURI(Uri.fromFile(rendered));previewVideo.start();});},"Bản xem thử đã sẵn sàng — hãy kiểm tra hình, tiếng và timeline");}
+    private void previewProject(){if(videoUri==null){toast("Hãy chọn video trước");return;}if(!ttsReady()||segments.isEmpty()){toast("Hãy nhập SRT/TXT và chọn voice trước");return;}busy("Đang tạo bản xem thử bằng API thật…",()->{if(cachedVideo==null)cachedVideo=FileTools.copyToCache(this,videoUri,"source_video.mp4");ArrayList<File> audio=generateVoiceFiles();runOnUiThread(()->status.setText("Đang ghép bản xem thử…"));float volume=originalAudio.getSelectedItemPosition()==0?1f:originalAudio.getSelectedItemPosition()==1?.35f:0f;File rendered=MediaEngine.render(this,cachedVideo,segments,audio,volume,burnSubs.isChecked());runOnUiThread(()->{showVideoPlayer();previewVideo.setVideoURI(Uri.fromFile(rendered));previewVideo.start();});},"Bản xem thử đã sẵn sàng — hãy kiểm tra hình, tiếng và timeline");}
 
     private void render() {
         if (videoUri==null) { toast("Hãy chọn video trước"); return; }
