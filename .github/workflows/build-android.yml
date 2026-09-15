@@ -26,6 +26,6 @@ jobs:
         run: gradle :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: PolyDub-Studio-v2.17.0-Player-Cache-debug
+          name: PolyDub-Studio-v2.18.0-Whisper-NDK-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
