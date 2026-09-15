@@ -89,6 +89,7 @@ public class MainActivity extends Activity {
         LinearLayout source = panel(); source.addView(sectionTitle("1  Video nguồn"));
         sourceLabel = text("Chưa chọn video", 14, 0xFFB8B1CA); source.addView(sourceLabel);
         Button pick = primary("Chọn video từ điện thoại"); pick.setOnClickListener(v -> pickVideo()); source.addView(pick);
+        Button autoTranslate=primary("✦ Tự động nhận dạng & dịch video"); autoTranslate.setOnClickListener(v->autoTranscribeAndTranslate()); source.addView(autoTranslate); source.addView(text("ElevenLabs Scribe tạo transcript/timestamp; Google ML Kit tải mô hình dịch về thiết bị ở lần dùng đầu.",11,0xFFFFB74D));
         previewVideo = new VideoView(this); previewVideo.setVisibility(View.GONE); previewVideo.setMediaController(new MediaController(this)); source.addView(previewVideo, match(dp(220)));
         root.addView(source);
 
@@ -162,6 +163,9 @@ public class MainActivity extends Activity {
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); progress.setIndeterminate(true); progress.setVisibility(View.GONE); root.addView(progress, match(dp(5)));
         status = text("Sẵn sàng", 13, 0xFF9B93AD); status.setPadding(0,dp(8),0,0); root.addView(status);
     }
+
+    private String targetLanguageCode(){String[] codes={"vi","en","zh","ja","ko","th","fr","es","de","it","pt","id"};int p=language.getSelectedItemPosition();return p>=0&&p<codes.length?codes[p]:"vi";}
+    private void autoTranscribeAndTranslate(){if(videoUri==null){toast("Hãy chọn video trước");return;}String key=activeElevenKey();if(key.isBlank()){toast("Hãy lưu API key ElevenLabs đã bật Speech to Text");return;}busy("Đang gửi video tới ElevenLabs Scribe để nhận dạng…",()->{if(cachedVideo==null)cachedVideo=FileTools.copyToCache(this,videoUri,"source_video_stt");ElevenSttClient.Result transcript=new ElevenSttClient(key).transcribe(cachedVideo);if(transcript.segments.isEmpty())throw new java.io.IOException("ElevenLabs không nhận dạng được lời nói trong video");String target=targetLanguageCode();runOnUiThread(()->status.setText("Đã nhận dạng "+transcript.segments.size()+" đoạn • đang tải/chạy mô hình dịch "+transcript.languageCode+" → "+target+"…"));OnDeviceTranslator.translate(transcript.segments,transcript.languageCode,target);segments.clear();segments.addAll(transcript.segments);},"Đã nhận dạng và dịch tự động — hãy kiểm tra, sửa Timeline trước khi tạo giọng",this::refreshTimeline);}
 
     private void pickVideo() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT); i.setType("video/*"); i.addCategory(Intent.CATEGORY_OPENABLE); startActivityForResult(i, PICK_VIDEO);

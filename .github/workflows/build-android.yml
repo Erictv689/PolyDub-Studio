@@ -26,6 +26,6 @@ jobs:
         run: gradle :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: PolyDub-Studio-v2.15.2-Voice-Video-Preview-debug
+          name: PolyDub-Studio-v2.16.0-Auto-Transcribe-Translate-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

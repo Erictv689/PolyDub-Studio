@@ -5,7 +5,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:label="PolyDub Studio 2.15.2"
+        android:label="PolyDub Studio 2.16.0"
         android:theme="@style/Theme.PolyDub"
         android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:screenOrientation="portrait" android:exported="true">
