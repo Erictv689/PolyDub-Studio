@@ -19,6 +19,13 @@ public final class MediaEngine {
         return audio;
     }
 
+    public static File extractWhisperPcm(Context c, File video) throws Exception {
+        File audio = new File(c.getCacheDir(), "whisper_input.wav");
+        run("-y -i " + q(video) + " -vn -ar 16000 -ac 1 -c:a pcm_s16le " + q(audio));
+        if (!audio.exists() || audio.length() <= 44) throw new Exception("Không tách được âm thanh PCM từ video");
+        return audio;
+    }
+
     public static File render(Context c, File video, List<Segment> segments, List<File> voices,
                               float originalVolume, boolean burnSubtitles) throws Exception {
         File srt = FileTools.write(c, "translated.srt", FileTools.srt(segments, true));
