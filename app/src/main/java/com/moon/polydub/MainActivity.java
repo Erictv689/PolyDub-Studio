@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.LinearGradient;
 import android.graphics.Shader;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -24,41 +25,42 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final int PICK_VIDEO = 41;
     private static final int IMPORT_SUBTITLE = 42;
-    private static final int PICK_ELEVEN_SAMPLES=43,PICK_AZURE_CONSENT=44,PICK_AZURE_TRAINING=45;
+    private static final int PICK_ELEVEN_SAMPLES=43;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ArrayList<Segment> segments = new ArrayList<>();
     private final SecureKeyStore secure = new SecureKeyStore();
     private final ElevenProfileStore profileStore = new ElevenProfileStore();
-    private final AzureProfileStore azureStore = new AzureProfileStore();
-    private final AzureUsageStore azureUsage = new AzureUsageStore();
     private final VbeeProfileStore vbeeStore=new VbeeProfileStore();
     private final VbeeUsageStore vbeeUsage=new VbeeUsageStore();
     private LinearLayout root, timeline;
     private TextView status, sourceLabel;
+    private VideoView previewVideo;
+    private InAppVideoPlayer videoPlayer;
+    private FrameLayout appCanvas, stickyVideoSlot;
+    private MediaPlayer previewPlayer;
     private ProgressBar progress;
     private Spinner language, originalAudio, ttsProvider, outputProvider,voiceCountry,voiceGender;
+    private Spinner sttEngine, whisperModel;
+    private TextView whisperModelStatus;
     private Spinner elevenProfile, elevenVoice, elevenModel;
     private EditText elevenProfileName, elevenKeyInput;
     private SeekBar elevenSpeed, elevenStability, elevenSimilarity, elevenStyle;
     private CheckBox elevenBoost;
+    private Button createElevenClone;
     private TextView elevenAccount, elevenTotalCredits;
     private boolean creatingNewProfile;
     private final Map<String,Integer> remainingCredits = new HashMap<>();
     private final ArrayList<ElevenLabsClient.Voice> elevenVoices = new ArrayList<>();
     private final ArrayList<ElevenLabsClient.Voice> allElevenVoices=new ArrayList<>();
     private final ArrayList<Uri> elevenSampleUris=new ArrayList<>();
-    private EditText elevenCloneName,voiceCatalogFilter,azureProjectId,azureConsentId,azurePersonalVoiceId,azurePersonalVoiceName,azureTalentName,azureCompanyName,azureVoiceLocale;
-    private TextView elevenCloneFiles,azurePersonalFiles;
+    private EditText elevenCloneName,voiceCatalogFilter;
+    private TextView elevenCloneFiles;
     private CheckBox elevenRemoveNoise;
-    private Uri azureConsentUri,azureTrainingUri;
     private final ArrayList<ElevenProfileStore.Profile> elevenProfiles = new ArrayList<>();
-    private final String[] elevenModelIds = {"eleven_flash_v2_5", "eleven_turbo_v2_5", "eleven_multilingual_v2"};
-    private Spinner azureProfile,azureRegion,azureVoice,azureStyle;
-    private EditText azureProfileName,azureKeyInput,azureQuotaInput;
-    private SeekBar azureSpeed,azurePitch,azureVolume,azureStyleDegree;
-    private TextView azureAccount,azureTotalUsage,outputProviderSummary;
+    private final ArrayList<ElevenLabsClient.Model> elevenModels = new ArrayList<>();
+    private TextView outputProviderSummary;
     private Button mp4Button,mp3Button;
-    private LinearLayout elevenOptions,azureOptions,vbeeOptions,voiceFilterOptions;
+    private LinearLayout elevenOptions,vbeeOptions,voiceFilterOptions;
     private Spinner vbeeProfile,vbeeVoice,vbeeBitrate,vbeeSampleRate;
     private EditText vbeeProfileName,vbeeAppId,vbeeToken,vbeeQuotaInput;
     private SeekBar vbeeSpeed;
@@ -67,14 +69,11 @@ public class MainActivity extends Activity {
     private final ArrayList<VbeeProfileStore.Profile> vbeeProfiles=new ArrayList<>();
     private final ArrayList<VbeeClient.Voice> vbeeVoices=new ArrayList<>();
     private final ArrayList<VbeeClient.Voice> allVbeeVoices=new ArrayList<>();
-    private boolean creatingAzureProfile;
-    private final ArrayList<AzureProfileStore.Profile> azureProfiles=new ArrayList<>();
-    private final ArrayList<AzureSpeechClient.Voice> azureVoices=new ArrayList<>();
-    private final ArrayList<AzureSpeechClient.Voice> allAzureVoices=new ArrayList<>();
-    private final String[] azureRegions={"southeastasia","eastasia","japaneast","koreacentral","australiaeast","eastus","eastus2","westus","westus2","westus3","centralus","northeurope","westeurope","uksouth","francecentral","germanywestcentral","swedencentral","centralindia","canadacentral","brazilsouth"};
     private CheckBox burnSubs;
     private Uri videoUri;
     private File cachedVideo;
+    private String cachedVoiceSignature = "";
+    private final ArrayList<File> cachedVoiceFiles = new ArrayList<>();
     private String[] languageNames = {"Tiếng Việt", "English", "中文", "日本語", "한국어", "ไทย", "Français", "Español", "Deutsch", "Italiano", "Português", "Bahasa Indonesia"};
 
     @Override public void onCreate(Bundle state) {
@@ -84,10 +83,18 @@ public class MainActivity extends Activity {
     }
 
     private void showEditor() {
+        appCanvas = new FrameLayout(this);
+        LinearLayout shell = column(0);
+        appCanvas.addView(shell, new FrameLayout.LayoutParams(-1,-1));
+        stickyVideoSlot = new FrameLayout(this);
+        stickyVideoSlot.setVisibility(View.GONE);
+        shell.addView(stickyVideoSlot, new LinearLayout.LayoutParams(-1,0));
         ScrollView scroll = new ScrollView(this);
         root = column(20); root.setPadding(dp(18), dp(18), dp(18), dp(40));
         root.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(dp(18),dp(18)+insets.getSystemWindowInsetTop(),dp(18),dp(40)+insets.getSystemWindowInsetBottom());return insets;});
-        scroll.addView(root); setContentView(scroll);
+        scroll.addView(root);
+        shell.addView(scroll, new LinearLayout.LayoutParams(-1,0,1f));
+        setContentView(appCanvas);
 
         TextView brand = text("POLYDUB STUDIO", 20, 0xFF3298E8); brand.setTypeface(Typeface.DEFAULT_BOLD); root.addView(brand);
         TextView title = text("Dịch & thuyết minh video bằng AI", 22, Color.WHITE); title.setTypeface(Typeface.DEFAULT_BOLD); title.setPadding(0,dp(8),0,dp(4)); title.setMaxLines(2); root.addView(title);
@@ -95,17 +102,37 @@ public class MainActivity extends Activity {
 
         LinearLayout source = panel(); source.addView(sectionTitle("1  Video nguồn"));
         sourceLabel = text("Chưa chọn video", 14, 0xFFB8B1CA); source.addView(sourceLabel);
-        Button pick = primary("Chọn video từ điện thoại"); pick.setOnClickListener(v -> pickVideo()); source.addView(pick); root.addView(source);
+        Button pick = primary("Chọn video từ điện thoại"); pick.setOnClickListener(v -> pickVideo()); source.addView(pick);
+        sttEngine=spinner(new String[]{"Whisper trên thiết bị • miễn phí","ElevenLabs Scribe • nhanh, dùng credits"});
+        source.addView(labeled("Cách nhận dạng lời nói",sttEngine));
+        whisperModel=spinner(new String[]{"tiny • 75 MB • nhanh","base • 142 MB • cân bằng","small • 466 MB • chính xác hơn"});
+        source.addView(labeled("Model Whisper đa ngôn ngữ",whisperModel));
+        whisperModelStatus=text("",12,0xFF9B93AD);source.addView(whisperModelStatus);
+        LinearLayout modelButtons=new LinearLayout(this);modelButtons.setOrientation(LinearLayout.HORIZONTAL);
+        Button downloadWhisper=secondary("Tải/tiếp tục model");Button deleteWhisper=secondary("Xóa model");
+        modelButtons.addView(downloadWhisper,weight());modelButtons.addView(deleteWhisper,weight());source.addView(modelButtons);
+        downloadWhisper.setOnClickListener(v->downloadSelectedWhisperModel());deleteWhisper.setOnClickListener(v->deleteSelectedWhisperModel());
+        whisperModel.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?>p,View v,int pos,long id){updateWhisperModelStatus();}public void onNothingSelected(AdapterView<?>p){}});
+        sttEngine.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?>p,View v,int pos,long id){boolean local=pos==0;whisperModel.setVisibility(local?View.VISIBLE:View.GONE);whisperModelStatus.setVisibility(local?View.VISIBLE:View.GONE);modelButtons.setVisibility(local?View.VISIBLE:View.GONE);}public void onNothingSelected(AdapterView<?>p){}});
+        Button autoTranslate=primary("✦ Tự động nhận dạng & dịch video"); autoTranslate.setOnClickListener(v->autoTranscribeAndTranslate()); source.addView(autoTranslate);
+        source.addView(text("Whisper xử lý PCM trên điện thoại và không dùng credits. Scribe là lựa chọn nhanh. Google ML Kit dịch văn bản trên thiết bị.",11,0xFFFFB74D));
+        updateWhisperModelStatus();
+        videoPlayer = new InAppVideoPlayer(this);
+        previewVideo = videoPlayer.videoView();
+        videoPlayer.setVisibility(View.GONE);
+        videoPlayer.setFloatListener(this::setVideoFloating);
+        stickyVideoSlot.addView(videoPlayer, new FrameLayout.LayoutParams(-1,-1));
+        root.addView(source);
 
         LinearLayout ai = panel(); ai.addView(sectionTitle("2  Thiết lập dự án"));
         language = spinner(languageNames); ai.addView(labeled("Ngôn ngữ đầu ra", language));
         ai.addView(text("Chọn dịch vụ giọng đọc rồi nhập SRT/TXT đã có ở phần Timeline.",13,0xFF9B93AD));root.addView(ai);
 
         LinearLayout multi=panel();multi.addView(sectionTitle("3  Tùy chọn Multi-Profile"));
-        ttsProvider=spinner(new String[]{"ElevenLabs","Microsoft Azure Speech","Vbee AIVoice"});multi.addView(labeled("Chọn nhà cung cấp",ttsProvider));
+        ttsProvider=spinner(new String[]{"ElevenLabs","Vbee AIVoice"});multi.addView(labeled("Chọn nhà cung cấp",ttsProvider));
         multi.addView(text("Chỉ cài đặt của nhà cung cấp đang chọn được hiển thị bên dưới.",13,0xFF9B93AD));
         voiceFilterOptions=column(8);voiceFilterOptions.addView(sectionTitle("TÙY CHỌN VOICE"));voiceCountry=spinner(new String[]{"Tất cả quốc gia"});voiceFilterOptions.addView(labeled("Quốc gia / vùng giọng",voiceCountry));voiceGender=spinner(new String[]{"Tất cả giới tính","Nữ","Nam"});voiceFilterOptions.addView(labeled("Giới tính",voiceGender));
-        voiceCatalogFilter=edit("Tìm theo tên voice, ngôn ngữ hoặc vùng giọng…");voiceFilterOptions.addView(voiceCatalogFilter);Button applyVoiceFilter=secondary("Chọn tên voice");Button clearVoiceFilter=secondary("Xóa tùy chỉnh");voiceFilterOptions.addView(applyVoiceFilter);voiceFilterOptions.addView(clearVoiceFilter);Button syncNow=primary("↻ Đồng bộ ngay với tài khoản");voiceFilterOptions.addView(syncNow);applyVoiceFilter.setOnClickListener(v->filterCurrentVoices());clearVoiceFilter.setOnClickListener(v->{voiceCatalogFilter.setText("");voiceCountry.setSelection(0);voiceGender.setSelection(0);filterCurrentVoices();});syncNow.setOnClickListener(v->syncCurrentProvider());voiceCountry.setOnItemSelectedListener(filterListener());voiceGender.setOnItemSelectedListener(filterListener());
+        voiceCatalogFilter=edit("Tìm theo tên voice, ngôn ngữ hoặc vùng giọng…");voiceFilterOptions.addView(voiceCatalogFilter);Button applyVoiceFilter=secondary("Bấm tìm kiếm");Button clearVoiceFilter=secondary("Xóa tùy chỉnh");voiceFilterOptions.addView(applyVoiceFilter);voiceFilterOptions.addView(clearVoiceFilter);Button syncNow=primary("↻ Đồng bộ ngay với tài khoản");voiceFilterOptions.addView(syncNow);applyVoiceFilter.setOnClickListener(v->filterCurrentVoices());clearVoiceFilter.setOnClickListener(v->{voiceCatalogFilter.setText("");voiceCountry.setSelection(0);voiceGender.setSelection(0);filterCurrentVoices();});syncNow.setOnClickListener(v->syncCurrentProvider());voiceCountry.setOnItemSelectedListener(filterListener());voiceGender.setOnItemSelectedListener(filterListener());
         LinearLayout eleven = column(10);elevenOptions=eleven; eleven.addView(gradientTitle("ELEVENLABS",0xFF9E9E9E,0xFF9E9E9E,0xFFFFFFFF));
         elevenProfile = spinner(new String[]{"Chưa có hồ sơ"}); eleven.addView(labeled("Hồ sơ tài khoản đang dùng",elevenProfile));
         Button addProfile=secondary("+ Thêm hồ sơ mới"); eleven.addView(addProfile);
@@ -118,14 +145,15 @@ public class MainActivity extends Activity {
         Button connectEleven = primary("Dùng hồ sơ này & tải thư viện giọng"); eleven.addView(connectEleven);
         elevenAccount = text("Chưa kết nối",12,0xFF9B93AD); eleven.addView(elevenAccount);
         elevenVoice = spinner(new String[]{"Kết nối để tải danh sách voice"}); eleven.addView(labeled("Voice / Voice ID",elevenVoice));
+        Button previewElevenVoice=secondary("▶ Nghe thử voice đang chọn"); eleven.addView(previewElevenVoice); previewElevenVoice.setOnClickListener(v->previewElevenVoice());
         elevenVoice.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){updateExportProviderSummary();}public void onNothingSelected(AdapterView<?> p){}});
-        elevenModel = spinner(new String[]{"Flash v2.5 – tiết kiệm 50%", "Turbo v2.5", "Multilingual v2 – giàu cảm xúc"}); eleven.addView(labeled("Model",elevenModel));
+        elevenModel = spinner(new String[]{"Kết nối để tải model được API cung cấp"}); eleven.addView(labeled("Model",elevenModel));
         elevenSpeed = setting(eleven,"Speed",70,120,100);
         elevenStability = setting(eleven,"Stability",0,100,50);
         elevenSimilarity = setting(eleven,"Similarity",0,100,75);
         elevenStyle = setting(eleven,"Style exaggeration",0,100,0);
         elevenBoost = new CheckBox(this); elevenBoost.setText("Speaker Boost"); elevenBoost.setTextColor(Color.WHITE); elevenBoost.setChecked(true); eleven.addView(elevenBoost);
-        eleven.addView(sectionTitle("Tạo Voice Clone trong tài khoản"));eleven.addView(text("Chỉ tải giọng của chính bạn hoặc giọng đã được chủ sở hữu cho phép.",12,0xFFFFB74D));elevenCloneName=edit("Tên voice mới");eleven.addView(elevenCloneName);Button pickElevenSamples=secondary("Chọn một hoặc nhiều file mẫu giọng");eleven.addView(pickElevenSamples);elevenCloneFiles=text("Chưa chọn file",12,0xFF9B93AD);eleven.addView(elevenCloneFiles);elevenRemoveNoise=new CheckBox(this);elevenRemoveNoise.setText("Giảm tiếng ồn nền");elevenRemoveNoise.setTextColor(Color.WHITE);eleven.addView(elevenRemoveNoise);Button createElevenClone=primary("Tạo & đồng bộ Voice Clone");eleven.addView(createElevenClone);pickElevenSamples.setOnClickListener(v->pickAudio(PICK_ELEVEN_SAMPLES,true));createElevenClone.setOnClickListener(v->createElevenVoice());
+        eleven.addView(sectionTitle("Tạo Voice Clone trong tài khoản"));eleven.addView(text("Chỉ tải giọng của chính bạn hoặc giọng đã được chủ sở hữu cho phép.",12,0xFFFFB74D));elevenCloneName=edit("Tên voice mới");eleven.addView(elevenCloneName);Button pickElevenSamples=secondary("Chọn một hoặc nhiều file mẫu giọng");eleven.addView(pickElevenSamples);elevenCloneFiles=text("Chưa chọn file",12,0xFF9B93AD);eleven.addView(elevenCloneFiles);elevenRemoveNoise=new CheckBox(this);elevenRemoveNoise.setText("Giảm tiếng ồn nền");elevenRemoveNoise.setTextColor(Color.WHITE);eleven.addView(elevenRemoveNoise);createElevenClone=primary("Tạo & đồng bộ Voice Clone");createElevenClone.setEnabled(false);createElevenClone.setAlpha(.45f);eleven.addView(createElevenClone);pickElevenSamples.setOnClickListener(v->pickAudio(PICK_ELEVEN_SAMPLES,true));createElevenClone.setOnClickListener(v->createElevenVoice());
         saveProfile.setOnClickListener(v->saveElevenProfile());deleteProfile.setOnClickListener(v->deleteElevenProfile());
         addProfile.setOnClickListener(v->startNewProfile());
         refreshCredits.setOnClickListener(v->refreshAllCredits());
@@ -133,37 +161,15 @@ public class MainActivity extends Activity {
         multi.addView(eleven);
         initializeProfiles();
 
-        LinearLayout azure=column(10);azureOptions=azure;azure.addView(gradientTitle("AZURE SPEECH",0xFF2196F3,0xFF2196F3,0xFF8E44AD));
-        azureProfile=spinner(new String[]{"Chưa có hồ sơ"});azure.addView(labeled("Hồ sơ Azure đang dùng",azureProfile));
-        Button addAzure=secondary("+ Thêm hồ sơ Azure mới");azure.addView(addAzure);
-        azureTotalUsage=text("Azure tháng này: chưa cập nhật",14,0xFF3298E8);azureTotalUsage.setTypeface(Typeface.DEFAULT_BOLD);azureTotalUsage.setPadding(dp(4),dp(8),dp(4),dp(2));azure.addView(azureTotalUsage);
-        Button refreshAzureUsage=secondary("Cập nhật tổng ký tự Azure");azure.addView(refreshAzureUsage);
-        azureProfileName=edit("Tên hồ sơ, ví dụ: Azure VN");azure.addView(azureProfileName);
-        azureKeyInput=edit("Azure Speech Key");azureKeyInput.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);azure.addView(azureKeyInput);
-        azureRegion=spinner(azureRegions);azure.addView(labeled("Region của Speech resource",azureRegion));
-        azureQuotaInput=edit("Hạn mức ký tự/tháng, ví dụ: 500000");azureQuotaInput.setInputType(InputType.TYPE_CLASS_NUMBER);azure.addView(azureQuotaInput);
-        LinearLayout azureButtons=new LinearLayout(this);azureButtons.setOrientation(LinearLayout.HORIZONTAL);Button saveAzure=primary("Lưu hồ sơ");Button deleteAzure=secondary("Xóa hồ sơ");azureButtons.addView(saveAzure,weight());azureButtons.addView(deleteAzure,weight());azure.addView(azureButtons);
-        Button connectAzure=primary("Dùng hồ sơ này & tải thư viện giọng");azure.addView(connectAzure);
-        azureAccount=text("Chưa kết nối",12,0xFF9B93AD);azure.addView(azureAccount);
-        azureVoice=spinner(new String[]{"Kết nối để tải danh sách voice"});azure.addView(labeled("Voice / Model family",azureVoice));
-        azureStyle=spinner(new String[]{"Mặc định"});azure.addView(labeled("Speaking Style (tùy voice)",azureStyle));
-        azureSpeed=setting(azure,"Speed",50,200,100);
-        azurePitch=settingRaw(azure,"Pitch",-50,50,0,"%");
-        azureVolume=settingRaw(azure,"Volume",0,100,100,"%");
-        azureStyleDegree=setting(azure,"Style degree",1,200,100);
-        azure.addView(sectionTitle("Tạo Azure Personal Voice"));azure.addView(text("Yêu cầu Microsoft cấp quyền Personal Voice và bắt buộc có bản ghi xác nhận đồng ý.",12,0xFFFFB74D));azureProjectId=edit("Project ID");azure.addView(azureProjectId);azureConsentId=edit("Consent ID");azure.addView(azureConsentId);azurePersonalVoiceId=edit("Personal Voice ID");azure.addView(azurePersonalVoiceId);azurePersonalVoiceName=edit("Tên voice hiển thị");azure.addView(azurePersonalVoiceName);azureTalentName=edit("Tên người sở hữu giọng");azure.addView(azureTalentName);azureCompanyName=edit("Tên cá nhân/công ty trong lời đồng ý");azure.addView(azureCompanyName);azureVoiceLocale=edit("Locale, ví dụ: vi-VN");azureVoiceLocale.setText("vi-VN");azure.addView(azureVoiceLocale);Button pickConsent=secondary("Chọn bản ghi lời xác nhận đồng ý");Button pickTraining=secondary("Chọn file mẫu giọng 5–90 giây");azure.addView(pickConsent);azure.addView(pickTraining);azurePersonalFiles=text("Chưa chọn đủ 2 file",12,0xFF9B93AD);azure.addView(azurePersonalFiles);Button createAzureVoice=primary("Tạo & đồng bộ Azure Personal Voice");azure.addView(createAzureVoice);pickConsent.setOnClickListener(v->pickAudio(PICK_AZURE_CONSENT,false));pickTraining.setOnClickListener(v->pickAudio(PICK_AZURE_TRAINING,false));createAzureVoice.setOnClickListener(v->createAzurePersonalVoice());
-        addAzure.setOnClickListener(v->startNewAzureProfile());saveAzure.setOnClickListener(v->saveAzureProfile());deleteAzure.setOnClickListener(v->deleteAzureProfile());connectAzure.setOnClickListener(v->connectActiveAzure());refreshAzureUsage.setOnClickListener(v->refreshAzureUsage());
-        azureVoice.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){refreshAzureStyles();updateExportProviderSummary();}public void onNothingSelected(AdapterView<?> p){}});
-        multi.addView(azure);initializeAzureProfiles();
 
         LinearLayout vbee=column(10);vbeeOptions=vbee;vbee.addView(gradientTitle("VBEE AIVOICE",0xFFFFB300,0xFFFFB300,0xFF0757C8));
         vbeeProfile=spinner(new String[]{"Chưa có hồ sơ"});vbee.addView(labeled("Hồ sơ Vbee đang dùng",vbeeProfile));Button addVbee=secondary("+ Thêm hồ sơ Vbee mới");vbee.addView(addVbee);
-        vbeeTotalUsage=text("Vbee tháng này: chưa cập nhật",14,0xFF3298E8);vbeeTotalUsage.setTypeface(Typeface.DEFAULT_BOLD);vbeeTotalUsage.setPadding(dp(4),dp(8),dp(4),dp(2));vbee.addView(vbeeTotalUsage);Button refreshVbee=secondary("Cập nhật tổng điểm Vbee");vbee.addView(refreshVbee);
-        vbeeProfileName=edit("Tên hồ sơ, ví dụ: Vbee VN");vbee.addView(vbeeProfileName);vbeeAppId=edit("Vbee App ID");vbee.addView(vbeeAppId);vbeeToken=edit("Vbee Bearer Token");vbeeToken.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);vbee.addView(vbeeToken);vbeeQuotaInput=edit("Hạn mức điểm, ví dụ: 100000");vbeeQuotaInput.setInputType(InputType.TYPE_CLASS_NUMBER);vbee.addView(vbeeQuotaInput);
+        vbeeTotalUsage=text("Vbee API không công bố endpoint số dư trong tài liệu tích hợp hiện hành.",12,0xFF9B93AD);vbee.addView(vbeeTotalUsage);
+        vbeeProfileName=edit("Tên hồ sơ, ví dụ: Vbee VN");vbee.addView(vbeeProfileName);vbeeAppId=edit("Vbee App ID");vbee.addView(vbeeAppId);vbeeToken=edit("Vbee Bearer Token");vbeeToken.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);vbee.addView(vbeeToken);vbeeQuotaInput=edit("");vbeeQuotaInput.setVisibility(View.GONE);
         LinearLayout vbButtons=new LinearLayout(this);vbButtons.setOrientation(LinearLayout.HORIZONTAL);Button saveVbee=primary("Lưu hồ sơ");Button deleteVbee=secondary("Xóa hồ sơ");vbButtons.addView(saveVbee,weight());vbButtons.addView(deleteVbee,weight());vbee.addView(vbButtons);Button connectVbee=primary("Dùng hồ sơ này & tải thư viện giọng");vbee.addView(connectVbee);vbeeAccount=text("Chưa kết nối",12,0xFF9B93AD);vbee.addView(vbeeAccount);
-        vbeeVoice=spinner(new String[]{"Kết nối để tải danh sách voice"});vbee.addView(labeled("Voice / hệ số điểm",vbeeVoice));vbeeSpeed=setting(vbee,"Speed",25,190,100);vbeeBitrate=spinner(new String[]{"128 kbps","64 kbps","32 kbps","16 kbps","8 kbps"});vbee.addView(labeled("Bitrate MP3",vbeeBitrate));vbeeSampleRate=spinner(new String[]{"48000 Hz","44100 Hz","32000 Hz","24000 Hz","22050 Hz","16000 Hz","8000 Hz"});vbee.addView(labeled("Sample rate",vbeeSampleRate));
+        vbeeVoice=spinner(new String[]{"Kết nối để tải danh sách voice"});vbee.addView(labeled("Voice / hệ số điểm",vbeeVoice));Button previewVbeeVoice=secondary("▶ Nghe thử voice đang chọn");vbee.addView(previewVbeeVoice);previewVbeeVoice.setOnClickListener(v->previewVbeeVoice());vbee.addView(text("Nghe thử Vbee tạo một câu TTS ngắn và có thể trừ điểm theo tài khoản.",11,0xFFFFB74D));vbeeSpeed=setting(vbee,"Speed",25,190,100);vbeeBitrate=spinner(new String[]{"128 kbps","64 kbps","32 kbps","16 kbps","8 kbps"});vbee.addView(labeled("Bitrate MP3",vbeeBitrate));vbeeSampleRate=spinner(new String[]{"48000 Hz","44100 Hz","32000 Hz","24000 Hz","22050 Hz","16000 Hz","8000 Hz"});vbee.addView(labeled("Sample rate",vbeeSampleRate));
         vbee.addView(text("Upload Personal Voice: Vbee chưa công bố endpoint này trong API public. Tính năng sẽ chỉ được bật khi Vbee cung cấp API chính thức cho tài khoản.",12,0xFFFFB74D));
-        addVbee.setOnClickListener(v->startNewVbeeProfile());saveVbee.setOnClickListener(v->saveVbeeProfile());deleteVbee.setOnClickListener(v->deleteVbeeProfile());connectVbee.setOnClickListener(v->connectActiveVbee());refreshVbee.setOnClickListener(v->refreshVbeeUsage());vbeeVoice.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?>p,View v,int pos,long id){updateExportProviderSummary();}public void onNothingSelected(AdapterView<?>p){}});
+        addVbee.setOnClickListener(v->startNewVbeeProfile());saveVbee.setOnClickListener(v->saveVbeeProfile());deleteVbee.setOnClickListener(v->deleteVbeeProfile());connectVbee.setOnClickListener(v->connectActiveVbee());vbeeVoice.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?>p,View v,int pos,long id){updateExportProviderSummary();}public void onNothingSelected(AdapterView<?>p){}});
         multi.addView(vbee);root.addView(multi);initializeVbeeProfiles();
         ttsProvider.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(outputProvider!=null&&outputProvider.getSelectedItemPosition()!=pos)outputProvider.setSelection(pos);updateProviderPanels();updateVoiceFacets();updateExportProviderSummary();}public void onNothingSelected(AdapterView<?> p){}});updateProviderPanels();
 
@@ -173,11 +179,12 @@ public class MainActivity extends Activity {
         timeline = column(10); edit.addView(timeline); root.addView(edit);
 
         LinearLayout output = panel(); output.addView(sectionTitle("5  Xuất thành phẩm"));
-        outputProvider=spinner(new String[]{"ElevenLabs","Microsoft Azure Speech","Vbee AIVoice"});output.addView(labeled("Dịch vụ thuyết minh sẽ sử dụng",outputProvider));
+        outputProvider=spinner(new String[]{"ElevenLabs","Vbee AIVoice"});output.addView(labeled("Dịch vụ thuyết minh sẽ sử dụng",outputProvider));
         outputProviderSummary=text("Đang dùng: chưa chọn hồ sơ/voice",13,0xFF3298E8);outputProviderSummary.setTypeface(Typeface.DEFAULT_BOLD);outputProviderSummary.setPadding(dp(4),dp(8),dp(4),dp(8));output.addView(outputProviderSummary);
         outputProvider.setSelection(ttsProvider.getSelectedItemPosition());outputProvider.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(ttsProvider.getSelectedItemPosition()!=pos)ttsProvider.setSelection(pos);updateExportProviderSummary();}public void onNothingSelected(AdapterView<?> p){}});
         originalAudio = spinner(new String[]{"Giữ âm gốc 100%", "Giảm âm gốc còn 35%", "Tắt âm gốc"}); output.addView(labeled("Âm thanh gốc", originalAudio));
         burnSubs = new CheckBox(this); burnSubs.setText("Gắn cứng phụ đề vào video"); burnSubs.setTextColor(Color.WHITE); burnSubs.setChecked(true); output.addView(burnSubs);
+        Button previewProjectButton=primary("▶ Tạo & xem thử video thuyết minh"); previewProjectButton.setOnClickListener(v->previewProject()); output.addView(previewProjectButton); output.addView(text("Bản xem thử dùng API thật và có thể trừ credits/điểm. Hãy xem, nghe và kiểm tra timeline trước khi xuất.",11,0xFFFFB74D));
         mp4Button = primary("Tạo bằng ElevenLabs & xuất MP4"); mp4Button.setOnClickListener(v -> render()); output.addView(mp4Button);
         mp3Button = secondary("Tạo bằng ElevenLabs & nối MP3"); mp3Button.setOnClickListener(v -> exportJoinedMp3()); output.addView(mp3Button);
         LinearLayout fileButtons = new LinearLayout(this); fileButtons.setOrientation(LinearLayout.HORIZONTAL);
@@ -188,6 +195,77 @@ public class MainActivity extends Activity {
         status = text("Sẵn sàng", 13, 0xFF9B93AD); status.setPadding(0,dp(8),0,0); root.addView(status);
     }
 
+    private void showVideoPlayer() {
+        if (videoPlayer == null) return;
+        videoPlayer.setVisibility(View.VISIBLE);
+        stickyVideoSlot.setVisibility(View.VISIBLE);
+        ViewGroup.LayoutParams lp = stickyVideoSlot.getLayoutParams();
+        lp.height = dp(220); stickyVideoSlot.setLayoutParams(lp);
+        videoPlayer.showControls();
+    }
+
+    private void setVideoFloating(boolean floating) {
+        if (videoPlayer == null || appCanvas == null || stickyVideoSlot == null) return;
+        ViewGroup old = (ViewGroup) videoPlayer.getParent();
+        if (old != null) old.removeView(videoPlayer);
+        if (floating) {
+            stickyVideoSlot.setVisibility(View.GONE);
+            ViewGroup.LayoutParams slot = stickyVideoSlot.getLayoutParams();
+            slot.height = 0; stickyVideoSlot.setLayoutParams(slot);
+            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(dp(270), dp(152), Gravity.BOTTOM | Gravity.END);
+            p.setMargins(dp(12),dp(12),dp(12),dp(26));
+            appCanvas.addView(videoPlayer,p);
+            videoPlayer.setElevation(dp(18));
+            videoPlayer.setFloatingState(true);
+        } else {
+            stickyVideoSlot.setVisibility(View.VISIBLE);
+            ViewGroup.LayoutParams slot = stickyVideoSlot.getLayoutParams();
+            slot.height = dp(220); stickyVideoSlot.setLayoutParams(slot);
+            stickyVideoSlot.addView(videoPlayer,new FrameLayout.LayoutParams(-1,-1));
+            videoPlayer.setElevation(0);
+            videoPlayer.setFloatingState(false);
+        }
+    }
+
+    private String targetLanguageCode(){String[] codes={"vi","en","zh","ja","ko","th","fr","es","de","it","pt","id"};int p=language.getSelectedItemPosition();return p>=0&&p<codes.length?codes[p]:"vi";}
+    private String selectedWhisperModel(){int p=whisperModel==null?1:whisperModel.getSelectedItemPosition();return p==0?"tiny":p==2?"small":"base";}
+    private void updateWhisperModelStatus(){if(whisperModelStatus==null)return;String name=selectedWhisperModel();boolean ok=WhisperModelManager.installed(this,name);whisperModelStatus.setText(ok?"✓ Model "+name+" đã sẵn sàng":"Chưa tải model "+name+" • tải một lần, dùng ngoại tuyến");whisperModelStatus.setTextColor(ok?0xFF00C853:0xFFFFB74D);}
+    private void downloadSelectedWhisperModel(){String name=selectedWhisperModel();busy("Chuẩn bị tải Whisper "+name+"…",()->WhisperModelManager.ensure(this,name,(pct,msg)->runOnUiThread(()->status.setText(msg))),"Model Whisper "+name+" đã sẵn sàng",this::updateWhisperModelStatus);}
+    private void deleteSelectedWhisperModel(){String name=selectedWhisperModel();new AlertDialog.Builder(this).setTitle("Xóa model Whisper "+name+"?").setMessage("Có thể tải lại sau. Việc này không xóa video hoặc Timeline.").setNegativeButton("Hủy",null).setPositiveButton("Xóa",(d,w)->{WhisperModelManager.delete(this,name);updateWhisperModelStatus();toast("Đã xóa model "+name);}).show();}
+
+    private void autoTranscribeAndTranslate(){
+        if(videoUri==null){toast("Hãy chọn video trước");return;}
+        if(sttEngine!=null&&sttEngine.getSelectedItemPosition()==0)autoTranscribeWhisper();else autoTranscribeScribe();
+    }
+    private void autoTranscribeWhisper(){
+        String modelName=selectedWhisperModel();
+        busy("Đang chuẩn bị Whisper "+modelName+"…",()->{
+            if(cachedVideo==null)cachedVideo=FileTools.copyToCache(this,videoUri,"source_video_whisper");
+            File model=WhisperModelManager.ensure(this,modelName,(pct,msg)->runOnUiThread(()->status.setText(msg)));
+            runOnUiThread(()->status.setText("Đang tách audio PCM mono 16 kHz…"));
+            File wav=MediaEngine.extractWhisperPcm(this,cachedVideo);
+            runOnUiThread(()->status.setText("Whisper "+modelName+" đang nhận dạng trên điện thoại…"));
+            WhisperNative.Result transcript=WhisperNative.transcribe(model,wav);
+            if(transcript.segments.isEmpty())throw new java.io.IOException("Whisper không nhận dạng được lời nói trong video");
+            String target=targetLanguageCode();
+            runOnUiThread(()->status.setText("Whisper đã tạo "+transcript.segments.size()+" đoạn • đang dịch "+transcript.languageCode+" → "+target+"…"));
+            OnDeviceTranslator.translate(transcript.segments,transcript.languageCode,target);
+            segments.clear();segments.addAll(transcript.segments);
+        },"Whisper đã nhận dạng và dịch — hãy kiểm tra Timeline",()->{updateWhisperModelStatus();refreshTimeline();});
+    }
+    private void autoTranscribeScribe(){
+        String key=activeElevenKey();if(key.isBlank()){toast("Hãy lưu API key ElevenLabs đã bật Speech to Text");return;}
+        busy("Đang gửi video tới ElevenLabs Scribe để nhận dạng…",()->{
+            if(cachedVideo==null)cachedVideo=FileTools.copyToCache(this,videoUri,"source_video_stt");
+            ElevenSttClient.Result transcript=new ElevenSttClient(key).transcribe(cachedVideo);
+            if(transcript.segments.isEmpty())throw new java.io.IOException("ElevenLabs không nhận dạng được lời nói trong video");
+            String target=targetLanguageCode();
+            runOnUiThread(()->status.setText("Đã nhận dạng "+transcript.segments.size()+" đoạn • đang dịch "+transcript.languageCode+" → "+target+"…"));
+            OnDeviceTranslator.translate(transcript.segments,transcript.languageCode,target);
+            segments.clear();segments.addAll(transcript.segments);
+        },"Đã nhận dạng và dịch tự động — hãy kiểm tra Timeline",this::refreshTimeline);
+    }
+
     private void pickVideo() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT); i.setType("video/*"); i.addCategory(Intent.CATEGORY_OPENABLE); startActivityForResult(i, PICK_VIDEO);
     }
@@ -196,18 +274,23 @@ public class MainActivity extends Activity {
         if (request == PICK_VIDEO && result == RESULT_OK && data != null) {
             videoUri = data.getData(); if (videoUri == null) return;
             getContentResolver().takePersistableUriPermission(videoUri, data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            sourceLabel.setText("✓ " + videoUri.getLastPathSegment()); cachedVideo = null; status.setText("Đã chọn video. Hãy nhập SRT/TXT hoặc xuất MP4.");
+            sourceLabel.setText("✓ " + videoUri.getLastPathSegment()); cachedVideo = null; showVideoPlayer(); previewVideo.setVideoURI(videoUri); previewVideo.seekTo(1); status.setText("Đã chọn video. Có thể phát video gốc ngay tại đây.");
         } else if(request==IMPORT_SUBTITLE && result==RESULT_OK && data!=null && data.getData()!=null){
             Uri uri=data.getData();busy("Đang đọc phụ đề…",()->{String content;try(java.io.InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new java.io.IOException("Không mở được file");content=new String(in.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);}List<Segment> parsed=SubtitleParser.parse(content);segments.clear();segments.addAll(parsed);},"Đã nhập file phụ đề",this::refreshTimeline);
-        }else if(request==PICK_ELEVEN_SAMPLES&&result==RESULT_OK&&data!=null){elevenSampleUris.clear();if(data.getClipData()!=null)for(int i=0;i<data.getClipData().getItemCount();i++)elevenSampleUris.add(data.getClipData().getItemAt(i).getUri());else if(data.getData()!=null)elevenSampleUris.add(data.getData());elevenCloneFiles.setText("Đã chọn "+elevenSampleUris.size()+" file mẫu");}else if(request==PICK_AZURE_CONSENT&&result==RESULT_OK&&data!=null){azureConsentUri=data.getData();updateAzureFiles();}else if(request==PICK_AZURE_TRAINING&&result==RESULT_OK&&data!=null){azureTrainingUri=data.getData();updateAzureFiles();}
+        }else if(request==PICK_ELEVEN_SAMPLES&&result==RESULT_OK&&data!=null){elevenSampleUris.clear();if(data.getClipData()!=null)for(int i=0;i<data.getClipData().getItemCount();i++)elevenSampleUris.add(data.getClipData().getItemAt(i).getUri());else if(data.getData()!=null)elevenSampleUris.add(data.getData());elevenCloneFiles.setText("Đã chọn "+elevenSampleUris.size()+" file mẫu");}
     }
 
     private void pickAudio(int request,boolean multiple){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("audio/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multiple);startActivityForResult(i,request);}
-    private void updateAzureFiles(){azurePersonalFiles.setText((azureConsentUri==null?"○":"✓")+" Consent audio   "+(azureTrainingUri==null?"○":"✓")+" Mẫu giọng");}
     private void createElevenVoice(){String name=elevenCloneName.getText().toString().trim(),key=activeElevenKey();if(key.isBlank()){toast("Hãy lưu và chọn hồ sơ ElevenLabs trước");return;}if(name.isBlank()||elevenSampleUris.isEmpty()){toast("Hãy nhập tên voice và chọn file giọng mẫu");return;}busy("Đang upload mẫu giọng lên ElevenLabs…",()->{ArrayList<File> files=new ArrayList<>();for(int i=0;i<elevenSampleUris.size();i++)files.add(FileTools.copyAudioToCache(this,elevenSampleUris.get(i),"clone_sample_"+i));String id=new ElevenLabsClient(key).createInstantVoice(name,files,elevenRemoveNoise.isChecked());List<ElevenLabsClient.Voice> list=new ElevenLabsClient(key).voices();allElevenVoices.clear();allElevenVoices.addAll(list);elevenVoices.clear();elevenVoices.addAll(list);runOnUiThread(()->elevenAccount.setText("Đã tạo voice "+name+" • Voice ID: "+id));},"Voice đã đồng bộ lên ElevenLabs",()->{updateVoiceFacets();refreshElevenVoices();});}
-    private void createAzurePersonalVoice(){String key=activeAzureKey();AzureProfileStore.Profile profile=activeAzureProfile();if(key.isBlank()||profile==null){toast("Hãy lưu và chọn hồ sơ Azure trước");return;}if(azureConsentUri==null||azureTrainingUri==null){toast("Hãy chọn file consent và file mẫu giọng");return;}String project=azureProjectId.getText().toString().trim(),consent=azureConsentId.getText().toString().trim(),voiceId=azurePersonalVoiceId.getText().toString().trim(),name=azurePersonalVoiceName.getText().toString().trim(),talent=azureTalentName.getText().toString().trim(),company=azureCompanyName.getText().toString().trim(),locale=azureVoiceLocale.getText().toString().trim();if(project.isBlank()||consent.isBlank()||voiceId.isBlank()||name.isBlank()||talent.isBlank()||company.isBlank()||locale.isBlank()){toast("Hãy nhập đầy đủ thông tin Personal Voice");return;}busy("Azure đang tạo Project và xác minh consent…",()->{File cf=FileTools.copyAudioToCache(this,azureConsentUri,"azure_consent"),tf=FileTools.copyAudioToCache(this,azureTrainingUri,"azure_training");String speaker=new AzureCustomVoiceClient(String.valueOf(azureRegion.getSelectedItem()),key).create(project,consent,voiceId,name,talent,company,locale,cf,tf);getSharedPreferences("azure_personal",0).edit().putString(profile.id,new org.json.JSONObject().put("name",name).put("locale",locale).put("speaker",speaker).toString()).apply();AzureSpeechClient.Voice personal=AzureSpeechClient.Voice.personal(name,locale,speaker);allAzureVoices.add(0,personal);azureVoices.add(0,personal);runOnUiThread(()->{azureAccount.setText("Personal Voice đã tạo • Speaker Profile ID: "+speaker);refreshAzureVoices();azureVoice.setSelection(0);});},"Azure Personal Voice đã được tạo");}
 
     private void importSubtitle(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/x-subrip","text/plain","application/octet-stream"});i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,IMPORT_SUBTITLE);}
+
+    private void stopPreviewPlayer(){if(previewPlayer!=null){try{previewPlayer.stop();}catch(Exception ignored){}previewPlayer.release();previewPlayer=null;}}
+    private void playPreviewUrl(String url){if(url==null||url.isBlank()){toast("Voice này không có audio mẫu từ ElevenLabs");return;}try{stopPreviewPlayer();previewPlayer=new MediaPlayer();previewPlayer.setDataSource(url);previewPlayer.setOnPreparedListener(MediaPlayer::start);previewPlayer.setOnCompletionListener(p->stopPreviewPlayer());previewPlayer.setOnErrorListener((p,w,e)->{toast("Không phát được audio mẫu");stopPreviewPlayer();return true;});previewPlayer.prepareAsync();status.setText("Đang tải audio mẫu ElevenLabs…");}catch(Exception e){toast("Không phát được audio mẫu: "+e.getMessage());stopPreviewPlayer();}}
+    private void playPreviewFile(File file){runOnUiThread(()->{try{stopPreviewPlayer();previewPlayer=new MediaPlayer();previewPlayer.setDataSource(file.getAbsolutePath());previewPlayer.setOnPreparedListener(MediaPlayer::start);previewPlayer.setOnCompletionListener(p->stopPreviewPlayer());previewPlayer.prepareAsync();}catch(Exception e){toast("Không phát được audio mẫu: "+e.getMessage());stopPreviewPlayer();}});}
+    private void previewElevenVoice(){int pos=elevenVoice.getSelectedItemPosition();if(pos<0||pos>=elevenVoices.size()){toast("Hãy chọn voice ElevenLabs trước");return;}playPreviewUrl(elevenVoices.get(pos).previewUrl);}
+    private void previewVbeeVoice(){if(!ttsReady()||ttsProvider.getSelectedItemPosition()!=1)return;VbeeProfileStore.Profile profile=activeVbeeProfile();VbeeClient.Voice voice=selectedVbeeVoice();busy("Đang tạo audio nghe thử Vbee…",()->{File dir=new File(getCacheDir(),"voice_preview");dir.mkdirs();File f=new VbeeClient(profile.appId,activeVbeeToken(),profile.id).speech(dir,9998,"Xin chào, đây là giọng đọc thử trên PolyDub Studio.",voice,vbeeSettings());vbeeUsage.add(this,profile.id,Math.round(55*voice.factor));playPreviewFile(f);},"Đang phát audio mẫu Vbee");}
+    private void previewProject(){if(videoUri==null){toast("Hãy chọn video trước");return;}if(!ttsReady()||segments.isEmpty()){toast("Hãy nhập SRT/TXT và chọn voice trước");return;}busy("Đang tạo bản xem thử bằng API thật…",()->{if(cachedVideo==null)cachedVideo=FileTools.copyToCache(this,videoUri,"source_video.mp4");ArrayList<File> audio=generateVoiceFiles();runOnUiThread(()->status.setText("Đang ghép bản xem thử…"));float volume=originalAudio.getSelectedItemPosition()==0?1f:originalAudio.getSelectedItemPosition()==1?.35f:0f;File rendered=MediaEngine.render(this,cachedVideo,segments,audio,volume,burnSubs.isChecked());runOnUiThread(()->{showVideoPlayer();previewVideo.setVideoURI(Uri.fromFile(rendered));previewVideo.start();});},"Bản xem thử đã sẵn sàng — hãy kiểm tra hình, tiếng và timeline");}
 
     private void render() {
         if (videoUri==null) { toast("Hãy chọn video trước"); return; }
@@ -228,16 +311,35 @@ public class MainActivity extends Activity {
     }
 
     private ArrayList<File> generateVoiceFiles() throws Exception {
-        File dir=new File(getCacheDir(),"voices_v2");dir.mkdirs();ArrayList<File> out=new ArrayList<>();
-        if(ttsProvider.getSelectedItemPosition()==2){VbeeProfileStore.Profile profile=activeVbeeProfile();VbeeClient api=new VbeeClient(profile.appId,activeVbeeToken());VbeeClient.Voice voice=selectedVbeeVoice();VbeeClient.Settings settings=vbeeSettings();for(int i=0;i<segments.size();i++){int current=i+1;String spoken=segments.get(i).translated;runOnUiThread(()->status.setText("Vbee "+current+"/"+segments.size()+"…"));out.add(api.speech(dir,i,spoken,voice,settings));vbeeUsage.add(this,profile.id,Math.round(spoken.codePointCount(0,spoken.length())*voice.factor));}}
-        else if(ttsProvider.getSelectedItemPosition()==1){AzureProfileStore.Profile profile=activeAzureProfile();AzureSpeechClient api=new AzureSpeechClient(activeAzureKey(),String.valueOf(azureRegion.getSelectedItem()));AzureSpeechClient.Voice voice=selectedAzureVoice();AzureSpeechClient.Settings settings=azureSettings();for(int i=0;i<segments.size();i++){int current=i+1;String spoken=segments.get(i).translated;runOnUiThread(()->status.setText("Azure Speech "+current+"/"+segments.size()+"…"));out.add(api.speech(dir,i,spoken,voice,settings));azureUsage.add(this,profile.id,spoken.codePointCount(0,spoken.length()));}}
+        String signature=voiceSignature();
+        if(signature.equals(cachedVoiceSignature)&&!cachedVoiceFiles.isEmpty()){
+            boolean complete=true;for(File f:cachedVoiceFiles)if(f==null||!f.exists()||f.length()==0){complete=false;break;}
+            if(complete){runOnUiThread(()->status.setText("Đang dùng lại audio xem thử — không gọi API lần nữa"));return new ArrayList<>(cachedVoiceFiles);}
+        }
+        File dir=new File(getCacheDir(),"voices_v3/"+Integer.toHexString(signature.hashCode()));dir.mkdirs();ArrayList<File> out=new ArrayList<>();
+        if(ttsProvider.getSelectedItemPosition()==1){VbeeProfileStore.Profile profile=activeVbeeProfile();VbeeClient api=new VbeeClient(profile.appId,activeVbeeToken(),profile.id);VbeeClient.Voice voice=selectedVbeeVoice();VbeeClient.Settings settings=vbeeSettings();for(int i=0;i<segments.size();i++){int current=i+1;String spoken=segments.get(i).translated;String mode=voice.realtime&&spoken.codePointCount(0,spoken.length())<=300?"Realtime":"Batch";runOnUiThread(()->status.setText("Vbee "+mode+" "+current+"/"+segments.size()+"…"));out.add(api.speech(dir,i,spoken,voice,settings));vbeeUsage.add(this,profile.id,Math.round(spoken.codePointCount(0,spoken.length())*voice.factor));}}
         else{ElevenLabsClient api=new ElevenLabsClient(activeElevenKey());ElevenLabsClient.Settings settings=elevenSettings();String voiceId=selectedElevenVoice();for(int i=0;i<segments.size();i++){int current=i+1;runOnUiThread(()->status.setText("ElevenLabs "+current+"/"+segments.size()+"…"));out.add(api.speech(dir,i,segments.get(i).translated,voiceId,settings));}}
+        cachedVoiceSignature=signature;cachedVoiceFiles.clear();cachedVoiceFiles.addAll(out);
         return out;
     }
 
+    private String voiceSignature(){
+        StringBuilder s=new StringBuilder();
+        s.append(ttsProvider.getSelectedItemPosition()).append('|').append(originalAudio==null?-1:originalAudio.getSelectedItemPosition()).append('|');
+        if(ttsProvider.getSelectedItemPosition()==0){
+            s.append(selectedElevenVoice()).append('|').append(elevenModel==null?-1:elevenModel.getSelectedItemPosition()).append('|')
+             .append(elevenSpeed.getProgress()).append('|').append(elevenStability.getProgress()).append('|')
+             .append(elevenSimilarity.getProgress()).append('|').append(elevenStyle.getProgress()).append('|').append(elevenBoost.isChecked());
+        }else{
+            VbeeClient.Voice v=selectedVbeeVoice();s.append(v==null?"":v.toString()).append('|').append(vbeeSpeed.getProgress()).append('|')
+             .append(vbeeBitrate.getSelectedItemPosition()).append('|').append(vbeeSampleRate.getSelectedItemPosition());
+        }
+        for(Segment x:segments)s.append('|').append(x.start).append('|').append(x.end).append('|').append(x.translated);
+        return s.toString();
+    }
+
     private boolean ttsReady(){
-        if(ttsProvider.getSelectedItemPosition()==2){if(activeVbeeToken().isBlank()||activeVbeeProfile()==null){toast("Hãy chọn và kết nối một hồ sơ Vbee");return false;}if(vbeeVoices.isEmpty()){toast("Hãy tải thư viện giọng Vbee");return false;}return true;}
-        if(ttsProvider.getSelectedItemPosition()==1){if(activeAzureKey().isBlank()||activeAzureProfile()==null){toast("Hãy chọn và kết nối một hồ sơ Azure Speech");return false;}if(azureVoices.isEmpty()){toast("Hãy tải thư viện giọng Azure của hồ sơ đang chọn");return false;}return true;}
+        if(ttsProvider.getSelectedItemPosition()==1){if(activeVbeeToken().isBlank()||activeVbeeProfile()==null){toast("Hãy chọn và kết nối một hồ sơ Vbee");return false;}if(vbeeVoices.isEmpty()){toast("Hãy tải thư viện giọng Vbee");return false;}return true;}
         if(activeElevenKey().isBlank()){toast("Hãy chọn và kết nối một hồ sơ ElevenLabs");return false;}
         if(elevenVoices.isEmpty()){toast("Hãy tải thư viện giọng của hồ sơ đang chọn");return false;}return true;
     }
@@ -280,27 +382,14 @@ public class MainActivity extends Activity {
         },"Đã cập nhật tổng credits");
     }
 
-    private void connectActiveEleven(){String value=elevenKeyInput.getText().toString().trim();int pos=elevenProfile.getSelectedItemPosition();if(pos<0||pos>=elevenProfiles.size()){toast("Hãy lưu hồ sơ trước");return;}if(value.isEmpty()){toast("Hồ sơ chưa có API key");return;}ElevenProfileStore.Profile p=elevenProfiles.get(pos);try{secure.save(this,"eleven_"+p.id,value);profileStore.active(this,p.id);}catch(Exception e){error(e.getMessage());return;}busy("Đang tải voice của "+p.name+"…",()->{ElevenLabsClient c=new ElevenLabsClient(value);List<ElevenLabsClient.Voice> list=c.voices();String info=c.subscription();allElevenVoices.clear();allElevenVoices.addAll(list);elevenVoices.clear();elevenVoices.addAll(list);runOnUiThread(()->elevenAccount.setText(p.name+" • "+info+" • "+list.size()+" voices"));},"Đã chuyển sang "+p.name,()->{updateVoiceFacets();refreshElevenVoices();});}
+    private void connectActiveEleven(){String value=elevenKeyInput.getText().toString().trim();int pos=elevenProfile.getSelectedItemPosition();if(pos<0||pos>=elevenProfiles.size()){toast("Hãy lưu hồ sơ trước");return;}if(value.isEmpty()){toast("Hồ sơ chưa có API key");return;}ElevenProfileStore.Profile p=elevenProfiles.get(pos);try{secure.save(this,"eleven_"+p.id,value);profileStore.active(this,p.id);}catch(Exception e){error(e.getMessage());return;}busy("Đang đồng bộ quyền, model và voice của "+p.name+"…",()->{ElevenLabsClient c=new ElevenLabsClient(value);ElevenLabsClient.CreditInfo cap=c.credits();List<ElevenLabsClient.Model> models=c.models();List<ElevenLabsClient.Voice> list=c.voices();allElevenVoices.clear();allElevenVoices.addAll(list);elevenVoices.clear();elevenVoices.addAll(list);elevenModels.clear();elevenModels.addAll(models);runOnUiThread(()->{elevenAccount.setText(p.name+" • "+cap.tier+" • Còn "+cap.remaining+"/"+cap.limit+" • "+list.size()+" voices");refreshElevenModels();createElevenClone.setEnabled(cap.instantVoiceCloning);createElevenClone.setAlpha(cap.instantVoiceCloning?1f:.45f);});},"Đã đồng bộ "+p.name,()->{updateVoiceFacets();refreshElevenVoices();});}
     private String selectedElevenVoice(){int p=elevenVoice.getSelectedItemPosition();return p>=0&&p<elevenVoices.size()?elevenVoices.get(p).id:"";}
-    private ElevenLabsClient.Settings elevenSettings(){ElevenLabsClient.Settings s=new ElevenLabsClient.Settings();s.model=elevenModelIds[elevenModel.getSelectedItemPosition()];s.speed=elevenSpeed.getProgress()/100d;s.stability=elevenStability.getProgress()/100d;s.similarity=elevenSimilarity.getProgress()/100d;s.style=elevenStyle.getProgress()/100d;s.speakerBoost=elevenBoost.isChecked();return s;}
+    private ElevenLabsClient.Settings elevenSettings(){ElevenLabsClient.Settings s=new ElevenLabsClient.Settings();int mi=elevenModel.getSelectedItemPosition();if(mi<0||mi>=elevenModels.size())throw new IllegalStateException("Hãy kết nối và chọn model ElevenLabs");s.model=elevenModels.get(mi).id;s.speed=elevenSpeed.getProgress()/100d;s.stability=elevenStability.getProgress()/100d;s.similarity=elevenSimilarity.getProgress()/100d;s.style=elevenStyle.getProgress()/100d;s.speakerBoost=elevenBoost.isChecked();return s;}
+    private void refreshElevenModels(){String[] names=new String[elevenModels.size()];for(int i=0;i<names.length;i++)names[i]=elevenModels.get(i).toString();elevenModel.setAdapter(darkAdapter(names));}
     private void refreshElevenVoices(){String[] names=new String[elevenVoices.size()];for(int i=0;i<names.length;i++)names[i]=elevenVoices.get(i).toString();elevenVoice.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,names){public View getView(int p,View v,android.view.ViewGroup g){TextView t=(TextView)super.getView(p,v,g);t.setTextColor(Color.WHITE);return t;}});}
 
-    private void initializeAzureProfiles(){azureProfiles.clear();azureProfiles.addAll(azureStore.list(this));refreshAzureProfiles();}
-    private void refreshAzureProfiles(){String[] labels=new String[Math.max(1,azureProfiles.size())];int selected=0;String active=azureStore.active(this);if(azureProfiles.isEmpty())labels[0]="Chưa có hồ sơ";for(int i=0;i<azureProfiles.size();i++){AzureProfileStore.Profile p=azureProfiles.get(i);labels[i]=p.name+" • "+p.region;if(p.id.equals(active))selected=i;}azureProfile.setAdapter(darkAdapter(labels));azureProfile.setEnabled(!azureProfiles.isEmpty());azureProfile.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> parent,View view,int pos,long id){if(pos<azureProfiles.size()){creatingAzureProfile=false;AzureProfileStore.Profile p=azureProfiles.get(pos);azureStore.active(MainActivity.this,p.id);azureProfileName.setText(p.name);azureKeyInput.setText(secure.load(MainActivity.this,"azure_"+p.id));azureQuotaInput.setText(Long.toString(p.monthlyLimit));selectAzureRegion(p.region);azureAccount.setText("Đã chọn "+p.name+" — nhấn tải thư viện giọng");azureVoices.clear();refreshAzureVoices();updateExportProviderSummary();}}public void onNothingSelected(AdapterView<?> p){}});azureProfile.setSelection(selected);if(azureProfiles.isEmpty())startNewAzureProfile();refreshAzureUsage();}
-    private void startNewAzureProfile(){creatingAzureProfile=true;azureProfileName.setText("");azureKeyInput.setText("");azureQuotaInput.setText("500000");selectAzureRegion("southeastasia");azureAccount.setText("Hồ sơ Azure mới — nhập Speech Key và đúng Region");azureVoices.clear();refreshAzureVoices();azureProfileName.requestFocus();azureProfileName.postDelayed(()->{InputMethodManager keyboard=(InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);if(keyboard!=null)keyboard.showSoftInput(azureProfileName,InputMethodManager.SHOW_IMPLICIT);},180);}
-    private void saveAzureProfile(){String name=azureProfileName.getText().toString().trim(),key=azureKeyInput.getText().toString().trim(),region=String.valueOf(azureRegion.getSelectedItem());long quota=parseLong(azureQuotaInput.getText().toString(),0);if(name.isEmpty()||key.isEmpty()||quota<=0){toast("Hãy nhập tên, Speech Key, Region và hạn mức tháng");return;}try{int pos=azureProfile.getSelectedItemPosition();AzureProfileStore.Profile p;if(!creatingAzureProfile&&pos>=0&&pos<azureProfiles.size()){p=azureProfiles.get(pos);azureStore.update(this,p.id,name,region,quota);p=new AzureProfileStore.Profile(p.id,name,region,quota);}else p=azureStore.add(this,name,region,quota);secure.save(this,"azure_"+p.id,key);azureStore.active(this,p.id);creatingAzureProfile=false;azureProfiles.clear();azureProfiles.addAll(azureStore.list(this));refreshAzureProfiles();refreshAzureUsage();toast("Đã lưu hồ sơ Azure "+name);}catch(Exception e){error(e.getMessage());}}
-    private void deleteAzureProfile(){int pos=azureProfile.getSelectedItemPosition();if(creatingAzureProfile||pos<0||pos>=azureProfiles.size()){toast("Chưa chọn hồ sơ Azure để xóa");return;}AzureProfileStore.Profile p=azureProfiles.get(pos);new AlertDialog.Builder(this).setTitle("Xóa hồ sơ Azure?").setMessage("Xóa "+p.name+" và Speech Key đã lưu trên điện thoại?").setNegativeButton("Hủy",null).setPositiveButton("Xóa",(d,w)->{secure.delete(this,"azure_"+p.id);azureStore.remove(this,p.id);azureProfiles.clear();azureProfiles.addAll(azureStore.list(this));refreshAzureProfiles();refreshAzureUsage();}).show();}
-    private void connectActiveAzure(){String key=azureKeyInput.getText().toString().trim();int pos=azureProfile.getSelectedItemPosition();if(creatingAzureProfile||pos<0||pos>=azureProfiles.size()){toast("Hãy lưu hồ sơ Azure trước");return;}if(key.isEmpty()){toast("Hồ sơ chưa có Speech Key");return;}AzureProfileStore.Profile old=azureProfiles.get(pos);String region=String.valueOf(azureRegion.getSelectedItem());long quota=parseLong(azureQuotaInput.getText().toString(),old.monthlyLimit);azureStore.update(this,old.id,azureProfileName.getText().toString().trim(),region,quota);AzureProfileStore.Profile p=new AzureProfileStore.Profile(old.id,azureProfileName.getText().toString().trim(),region,quota);azureProfiles.set(pos,p);try{secure.save(this,"azure_"+p.id,key);azureStore.active(this,p.id);}catch(Exception e){error(e.getMessage());return;}busy("Đang tải voice Azure của "+p.name+"…",()->{List<AzureSpeechClient.Voice> list=new AzureSpeechClient(key,region).voices();String saved=getSharedPreferences("azure_personal",0).getString(p.id,"");if(!saved.isBlank()){try{org.json.JSONObject j=new org.json.JSONObject(saved);list.add(0,AzureSpeechClient.Voice.personal(j.getString("name"),j.getString("locale"),j.getString("speaker")));}catch(Exception ignored){}}allAzureVoices.clear();allAzureVoices.addAll(list);azureVoices.clear();azureVoices.addAll(list);runOnUiThread(()->azureAccount.setText(p.name+" • "+region+" • "+list.size()+" voices"));},"Đã kết nối Azure Speech",()->{updateVoiceFacets();refreshAzureVoices();});}
-    private AzureProfileStore.Profile activeAzureProfile(){String id=azureStore.active(this);for(AzureProfileStore.Profile p:azureProfiles)if(p.id.equals(id))return p;return null;}
-    private String activeAzureKey(){AzureProfileStore.Profile p=activeAzureProfile();return p==null?"":secure.load(this,"azure_"+p.id);}
-    private AzureSpeechClient.Voice selectedAzureVoice(){int pos=azureVoice.getSelectedItemPosition();return pos>=0&&pos<azureVoices.size()?azureVoices.get(pos):null;}
-    private AzureSpeechClient.Settings azureSettings(){AzureSpeechClient.Settings s=new AzureSpeechClient.Settings();s.speed=azureSpeed.getProgress()/100d;s.pitch=azurePitch.getProgress();s.volume=azureVolume.getProgress();s.styleDegree=azureStyleDegree.getProgress()/100d;s.style=String.valueOf(azureStyle.getSelectedItem());return s;}
-    private void refreshAzureVoices(){String[] labels=new String[Math.max(1,azureVoices.size())];if(azureVoices.isEmpty())labels[0]="Kết nối để tải danh sách voice";else for(int i=0;i<azureVoices.size();i++)labels[i]=azureVoices.get(i).toString();azureVoice.setAdapter(darkAdapter(labels));azureVoice.setEnabled(!azureVoices.isEmpty());refreshAzureStyles();}
-    private void refreshAzureStyles(){AzureSpeechClient.Voice voice=selectedAzureVoice();ArrayList<String> styles=new ArrayList<>();styles.add("Mặc định");if(voice!=null)styles.addAll(voice.styles);azureStyle.setAdapter(darkAdapter(styles.toArray(new String[0])));azureStyle.setEnabled(styles.size()>1);}
-    private void selectAzureRegion(String region){for(int i=0;i<azureRegions.length;i++)if(azureRegions[i].equals(region)){azureRegion.setSelection(i);return;}}
-    private void refreshAzureUsage(){long used=0,limit=0;for(AzureProfileStore.Profile p:azureProfiles){used+=azureUsage.get(this,p.id);limit+=p.monthlyLimit;}long left=Math.max(0,limit-used);azureTotalUsage.setText(String.format(Locale.US,"Azure tháng này (trên thiết bị)\nCòn ước tính: %,d ký tự\nĐã tạo: %,d / Hạn mức khai báo: %,d",left,used,limit));}
-    private void updateExportProviderSummary(){if(outputProviderSummary==null)return;int provider=ttsProvider==null?0:ttsProvider.getSelectedItemPosition();String service;if(provider==2){VbeeProfileStore.Profile p=activeVbeeProfile();VbeeClient.Voice v=selectedVbeeVoice();outputProviderSummary.setText("Đang dùng: Vbee AIVoice\nHồ sơ: "+(p==null?"chưa chọn":p.name)+"\nVoice: "+(v==null?"chưa tải":v.name+" • x"+String.format(Locale.US,"%.1f",v.factor)));service="Vbee";}else if(provider==1){AzureProfileStore.Profile p=activeAzureProfile();AzureSpeechClient.Voice v=selectedAzureVoice();outputProviderSummary.setText("Đang dùng: Azure Speech\nHồ sơ: "+(p==null?"chưa chọn":p.name)+"\nVoice/model: "+(v==null?"chưa tải":v.displayName+" • "+v.voiceType));service="Azure Speech";}else{String name="chưa chọn";int pos=elevenProfile==null?-1:elevenProfile.getSelectedItemPosition();if(pos>=0&&pos<elevenProfiles.size())name=elevenProfiles.get(pos).name;String voice=elevenVoice!=null&&elevenVoice.getSelectedItem()!=null?String.valueOf(elevenVoice.getSelectedItem()):"chưa tải";outputProviderSummary.setText("Đang dùng: ElevenLabs\nHồ sơ: "+name+"\nVoice: "+voice);service="ElevenLabs";}if(mp4Button!=null)mp4Button.setText("Tạo bằng "+service+" & xuất MP4");if(mp3Button!=null)mp3Button.setText("Tạo bằng "+service+" & nối MP3");}
-    private void updateProviderPanels(){if(elevenOptions==null)return;int p=ttsProvider.getSelectedItemPosition();elevenOptions.setVisibility(p==0?View.VISIBLE:View.GONE);azureOptions.setVisibility(p==1?View.VISIBLE:View.GONE);vbeeOptions.setVisibility(p==2?View.VISIBLE:View.GONE);if(voiceFilterOptions!=null){ViewGroup old=(ViewGroup)voiceFilterOptions.getParent();if(old!=null)old.removeView(voiceFilterOptions);LinearLayout panel=p==0?elevenOptions:p==1?azureOptions:vbeeOptions;Spinner target=p==0?elevenVoice:p==1?azureVoice:vbeeVoice;View direct=target;while(direct.getParent()!=panel&&direct.getParent() instanceof View)direct=(View)direct.getParent();int index=panel.indexOfChild(direct);panel.addView(voiceFilterOptions,Math.max(0,index));}}
+    private void updateExportProviderSummary(){if(outputProviderSummary==null)return;int provider=ttsProvider==null?0:ttsProvider.getSelectedItemPosition();String service;if(provider==1){VbeeProfileStore.Profile p=activeVbeeProfile();VbeeClient.Voice v=selectedVbeeVoice();outputProviderSummary.setText("Đang dùng: Vbee AIVoice\nHồ sơ: "+(p==null?"chưa chọn":p.name)+"\nVoice: "+(v==null?"chưa tải":v.name+" • x"+String.format(Locale.US,"%.1f",v.factor)));service="Vbee";}else{String name="chưa chọn";int pos=elevenProfile==null?-1:elevenProfile.getSelectedItemPosition();if(pos>=0&&pos<elevenProfiles.size())name=elevenProfiles.get(pos).name;String voice=elevenVoice!=null&&elevenVoice.getSelectedItem()!=null?String.valueOf(elevenVoice.getSelectedItem()):"chưa tải";outputProviderSummary.setText("Đang dùng: ElevenLabs\nHồ sơ: "+name+"\nVoice: "+voice);service="ElevenLabs";}if(mp4Button!=null)mp4Button.setText("Tạo bằng "+service+" & xuất MP4");if(mp3Button!=null)mp3Button.setText("Tạo bằng "+service+" & nối MP3");}
+    private void updateProviderPanels(){if(elevenOptions==null)return;int p=ttsProvider.getSelectedItemPosition();elevenOptions.setVisibility(p==0?View.VISIBLE:View.GONE);vbeeOptions.setVisibility(p==1?View.VISIBLE:View.GONE);if(voiceFilterOptions!=null){ViewGroup old=(ViewGroup)voiceFilterOptions.getParent();if(old!=null)old.removeView(voiceFilterOptions);LinearLayout panel=p==0?elevenOptions:vbeeOptions;Spinner target=p==0?elevenVoice:vbeeVoice;View direct=target;while(direct.getParent()!=panel&&direct.getParent() instanceof View)direct=(View)direct.getParent();int index=panel.indexOfChild(direct);panel.addView(voiceFilterOptions,Math.max(0,index));}}
 
     private void initializeVbeeProfiles(){vbeeProfiles.clear();vbeeProfiles.addAll(vbeeStore.list(this));refreshVbeeProfiles();}
     private void refreshVbeeProfiles(){String[] labels=new String[Math.max(1,vbeeProfiles.size())];int selected=0;String active=vbeeStore.active(this);if(vbeeProfiles.isEmpty())labels[0]="Chưa có hồ sơ";for(int i=0;i<vbeeProfiles.size();i++){VbeeProfileStore.Profile p=vbeeProfiles.get(i);labels[i]=p.name+" • "+p.appId;if(p.id.equals(active))selected=i;}vbeeProfile.setAdapter(darkAdapter(labels));vbeeProfile.setEnabled(!vbeeProfiles.isEmpty());vbeeProfile.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?>parent,View view,int pos,long id){if(pos<vbeeProfiles.size()){creatingVbeeProfile=false;VbeeProfileStore.Profile p=vbeeProfiles.get(pos);vbeeStore.active(MainActivity.this,p.id);vbeeProfileName.setText(p.name);vbeeAppId.setText(p.appId);vbeeToken.setText(secure.load(MainActivity.this,"vbee_"+p.id));vbeeQuotaInput.setText(Long.toString(p.limit));vbeeAccount.setText("Đã chọn "+p.name+" — nhấn tải thư viện giọng");vbeeVoices.clear();refreshVbeeVoices();updateExportProviderSummary();}}public void onNothingSelected(AdapterView<?>p){}});vbeeProfile.setSelection(selected);if(vbeeProfiles.isEmpty())startNewVbeeProfile();refreshVbeeUsage();}
@@ -314,11 +403,11 @@ public class MainActivity extends Activity {
     private void refreshVbeeVoices(){String[] labels=new String[Math.max(1,vbeeVoices.size())];if(vbeeVoices.isEmpty())labels[0]="Kết nối để tải danh sách voice";else for(int i=0;i<vbeeVoices.size();i++)labels[i]=vbeeVoices.get(i).toString();vbeeVoice.setAdapter(darkAdapter(labels));vbeeVoice.setEnabled(!vbeeVoices.isEmpty());updateExportProviderSummary();}
     private VbeeClient.Settings vbeeSettings(){VbeeClient.Settings s=new VbeeClient.Settings();s.speed=vbeeSpeed.getProgress()/100d;s.bitrate=Integer.parseInt(String.valueOf(vbeeBitrate.getSelectedItem()).split(" ")[0]);s.sampleRate=Integer.parseInt(String.valueOf(vbeeSampleRate.getSelectedItem()).split(" ")[0]);return s;}
     private void refreshVbeeUsage(){long used=0,limit=0;for(VbeeProfileStore.Profile p:vbeeProfiles){used+=vbeeUsage.get(this,p.id);limit+=p.limit;}vbeeTotalUsage.setText(String.format(Locale.US,"Vbee tháng này (trên thiết bị)\nCòn ước tính: %,d điểm\nĐã dùng: %,d / Hạn mức khai báo: %,d",Math.max(0,limit-used),used,limit));}
-    private void filterCurrentVoices(){if(voiceCatalogFilter==null||voiceCountry==null||voiceGender==null)return;String q=voiceCatalogFilter.getText().toString().trim().toLowerCase(Locale.ROOT),country=String.valueOf(voiceCountry.getSelectedItem()),gender=String.valueOf(voiceGender.getSelectedItem());int p=ttsProvider.getSelectedItemPosition();if(p==0){elevenVoices.clear();for(ElevenLabsClient.Voice v:allElevenVoices)if(matchVoice(v.toString(),v.language+" "+v.accent,v.gender,q,country,gender))elevenVoices.add(v);refreshElevenVoices();}else if(p==1){azureVoices.clear();for(AzureSpeechClient.Voice v:allAzureVoices)if(matchVoice(v.toString(),v.locale,v.gender,q,country,gender))azureVoices.add(v);refreshAzureVoices();}else{vbeeVoices.clear();for(VbeeClient.Voice v:allVbeeVoices)if(matchVoice(v.toString(),v.language,v.gender,q,country,gender))vbeeVoices.add(v);refreshVbeeVoices();}}
+    private void filterCurrentVoices(){if(voiceCatalogFilter==null||voiceCountry==null||voiceGender==null)return;String q=voiceCatalogFilter.getText().toString().trim().toLowerCase(Locale.ROOT),country=String.valueOf(voiceCountry.getSelectedItem()),gender=String.valueOf(voiceGender.getSelectedItem());int p=ttsProvider.getSelectedItemPosition();if(p==0){elevenVoices.clear();for(ElevenLabsClient.Voice v:allElevenVoices)if(matchVoice(v.toString(),v.language+" "+v.accent,v.gender,q,country,gender))elevenVoices.add(v);refreshElevenVoices();}else{vbeeVoices.clear();for(VbeeClient.Voice v:allVbeeVoices)if(matchVoice(v.toString(),v.language,v.gender,q,country,gender))vbeeVoices.add(v);refreshVbeeVoices();}}
     private boolean matchVoice(String full,String place,String sex,String q,String country,String gender){boolean qok=q.isBlank()||full.toLowerCase(Locale.ROOT).contains(q);boolean cok=country.startsWith("Tất cả")||place.equalsIgnoreCase(country);String g=sex.toLowerCase(Locale.ROOT);boolean gok=gender.startsWith("Tất cả")||(gender.equals("Nữ")&&(g.contains("female")||g.contains("nữ")))||(gender.equals("Nam")&&(g.equals("male")||g.contains("nam")));return qok&&cok&&gok;}
     private AdapterView.OnItemSelectedListener filterListener(){return new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?>p,View v,int pos,long id){filterCurrentVoices();}public void onNothingSelected(AdapterView<?>p){}};}
-    private void updateVoiceFacets(){if(voiceCountry==null)return;TreeSet<String> places=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);int p=ttsProvider.getSelectedItemPosition();if(p==0){for(ElevenLabsClient.Voice v:allElevenVoices){String x=(v.language+" "+v.accent).trim();if(!x.isBlank())places.add(x);}}else if(p==1){for(AzureSpeechClient.Voice v:allAzureVoices)if(!v.locale.isBlank())places.add(v.locale);}else{for(VbeeClient.Voice v:allVbeeVoices)if(!v.language.isBlank())places.add(v.language);}ArrayList<String> list=new ArrayList<>();list.add("Tất cả quốc gia");list.addAll(places);voiceCountry.setAdapter(darkAdapter(list.toArray(new String[0])));voiceGender.setAdapter(darkAdapter(new String[]{"Tất cả giới tính","Nữ","Nam"}));}
-    private void syncCurrentProvider(){int p=ttsProvider.getSelectedItemPosition();if(p==0)connectActiveEleven();else if(p==1)connectActiveAzure();else connectActiveVbee();}
+    private void updateVoiceFacets(){if(voiceCountry==null)return;TreeSet<String> places=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);int p=ttsProvider.getSelectedItemPosition();if(p==0){for(ElevenLabsClient.Voice v:allElevenVoices){String x=(v.language+" "+v.accent).trim();if(!x.isBlank())places.add(x);}}else{for(VbeeClient.Voice v:allVbeeVoices)if(!v.language.isBlank())places.add(v.language);}ArrayList<String> list=new ArrayList<>();list.add("Tất cả quốc gia");list.addAll(places);voiceCountry.setAdapter(darkAdapter(list.toArray(new String[0])));voiceGender.setAdapter(darkAdapter(new String[]{"Tất cả giới tính","Nữ","Nam"}));}
+    private void syncCurrentProvider(){if(ttsProvider.getSelectedItemPosition()==0)connectActiveEleven();else connectActiveVbee();}
 
     private void exportText(boolean srt) {
         if (segments.isEmpty()) { toast("Chưa có phụ đề để xuất"); return; }
@@ -384,5 +473,5 @@ public class MainActivity extends Activity {
     private static long parseLong(String s,long fallback){try{return Long.parseLong(s.trim());}catch(Exception e){return fallback;}}
     private interface Changed { void value(String s); }
     private static void watch(EditText e, Changed c) { e.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c1,int a){} public void onTextChanged(CharSequence s,int st,int b,int c2){c.value(s.toString());}public void afterTextChanged(Editable x){}}); }
-    @Override protected void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
+    @Override protected void onDestroy() { stopPreviewPlayer(); if(previewVideo!=null)previewVideo.stopPlayback(); worker.shutdownNow(); super.onDestroy(); }
 }

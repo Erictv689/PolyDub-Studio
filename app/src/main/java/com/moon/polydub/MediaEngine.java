@@ -16,7 +16,13 @@ public final class MediaEngine {
         File audio = new File(c.getCacheDir(), "speech_input.m4a");
         run("-y -i " + q(video) + " -vn -c:a aac -b:a 64k -ar 16000 -ac 1 " + q(audio));
         if (!audio.exists() || audio.length() == 0) throw new Exception("Không tìm thấy track âm thanh trong video");
-        if (audio.length() > 24L * 1024L * 1024L) throw new Exception("Audio sau khi nén vẫn lớn hơn 24 MB. Hãy dùng video ngắn hơn trong bản v1.");
+        return audio;
+    }
+
+    public static File extractWhisperPcm(Context c, File video) throws Exception {
+        File audio = new File(c.getCacheDir(), "whisper_input.wav");
+        run("-y -i " + q(video) + " -vn -ar 16000 -ac 1 -c:a pcm_s16le " + q(audio));
+        if (!audio.exists() || audio.length() <= 44) throw new Exception("Không tách được âm thanh PCM từ video");
         return audio;
     }
 
